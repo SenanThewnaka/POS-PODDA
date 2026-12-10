@@ -1,66 +1,180 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
+
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Terms & Conditions - POS Podda</title>
-    <style>
-        body { font-family: 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 800px; margin: 0 auto; padding: 20px; }
-        h1 { color: #6366F1; border-bottom: 2px solid #eee; padding-bottom: 10px; }
-        h2 { color: #333; margin-top: 24px; }
-        .section { background: #f9f9f9; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
-        a { color: #6366F1; }
-        .nav { margin-bottom: 20px; font-size: 14px; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terms &amp; Conditions | POS Podda</title>
+  <meta name="description" content="Terms and Conditions for POS Podda by Synthora Software, Sri Lanka. Covers account usage, LKR subscription billing via PayHere, digital delivery, and governing law.">
+  <link rel="canonical" href="https://pospodda.app/terms" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="landing/styles.css">
+  <script>
+    (function () {
+      var saved = localStorage.getItem('pospodda_theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
 </head>
+
 <body>
-    <div class="nav">
-        <a href="/">&larr; Back to POS Podda</a> | <a href="/legal.html">Privacy, Refund &amp; Delivery Policies</a>
+  <div class="page-shell">
+    <div id="scroll-stage-atmosphere" aria-hidden="true"></div>
+    <div class="scroll-stage-grid" aria-hidden="true"></div>
+
+    <div class="navbar-wrap">
+      <header id="main-navbar" class="navbar scrolled">
+        <a href="/" class="brand">
+          <span class="brand-mark"><img src="icons/Icon-192.png" alt="POS Podda"></span>
+          <span>POS Podda</span>
+        </a>
+        <nav class="nav-links" aria-label="Policy Navigation">
+          <a href="/">Home</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/about">About &amp; Contact</a>
+          <a href="/terms" class="active">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/refund">Refund Policy</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle color theme"></button>
+          <a href="/app" class="btn btn-primary">Open App</a>
+          <button type="button" id="mobile-menu-btn" class="nav-menu-btn" aria-label="Open menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="mobile-nav-drawer" class="mobile-nav-drawer" aria-label="Mobile Menu">
+        <div class="mobile-nav-links">
+          <a href="/">Home</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/about">About</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/refund">Refund Policy</a>
+        </div>
+        <div class="mobile-nav-ctas">
+          <a href="/app" class="btn btn-ghost">Sign In</a>
+          <a href="/app" class="btn btn-primary">Start Free Trial</a>
+        </div>
+      </div>
     </div>
 
-    <h1>Terms &amp; Conditions</h1>
-    <p><strong>Effective Date:</strong> November 2026<br>
-    <strong>Merchant Identity:</strong> Synthora Software (Trading as <strong>POS Podda</strong>)<br>
-    <strong>Country of Domicile:</strong> Sri Lanka<br>
-    <strong>Contact:</strong> <a href="mailto:info@synthora.lk">info@synthora.lk</a> | +94789367491</p>
+    <main>
+      <section class="section-band" style="padding-top:124px;padding-bottom:64px;">
+        <div class="container" style="max-width:880px;">
+          <div class="section-header" style="margin-bottom:28px;">
+            <div class="folio-eyebrow">LEGAL · MERCHANT COMPLIANCE</div>
+            <h1>Terms &amp; <span class="accent">Conditions</span></h1>
+            <p class="section-lead">Effective Date: December 2026 · Governed by the laws of Sri Lanka.</p>
+          </div>
 
-    <div class="section">
-        <h2>1. Acceptance of Terms</h2>
-        <p>By accessing, registering for, or using the POS Podda web, mobile, or desktop application, you agree to be bound by these Terms &amp; Conditions. If you do not agree to these terms, please do not use the service.</p>
-    </div>
+          <div style="display:grid;gap:16px;">
+            <article class="price-card featured" style="padding:22px 26px;">
+              <span class="card-index">MERCHANT IDENTITY</span>
+              <p style="margin:4px 0 0;font-size:14px;color:var(--text-secondary);">
+                <strong>Legal Business Name:</strong> Synthora Software (Trading as <strong>POS Podda</strong>)<br>
+                <strong>Address:</strong> 303, Godagama Road, Athurugiriya, Sri Lanka<br>
+                <strong>Country of Domicile:</strong> Democratic Socialist Republic of Sri Lanka<br>
+                <strong>Email:</strong> <a href="mailto:info@synthora.lk" style="color:var(--brand-cerulean);text-decoration:underline;">info@synthora.lk</a> ·
+                <strong>Phone / WhatsApp:</strong> <a href="tel:+94789367491" style="color:var(--brand-cerulean);text-decoration:underline;">+94789367491</a>
+              </p>
+            </article>
 
-    <div class="section">
-        <h2>2. Account Registration &amp; Responsibility</h2>
-        <p>You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your shop account, including actions performed by your staff or sub-users. You must provide accurate and complete business and contact information.</p>
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">1. Acceptance of Terms</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">By accessing, registering for, or using the POS Podda web, mobile, or desktop application, you agree to be bound by these Terms &amp; Conditions, our <a href="/privacy" style="color:var(--brand-cerulean);text-decoration:underline;">Privacy Policy</a>, and our <a href="/refund" style="color:var(--brand-cerulean);text-decoration:underline;">Return &amp; Refund Policy</a>. If you do not agree, please discontinue use of the service.</p>
+            </article>
 
-    <div class="section">
-        <h2>3. Subscriptions, Billing &amp; Payments</h2>
-        <p>POS Podda offers Free/Trial access as well as paid subscription plans (Plus and Pro) billed in <strong>LKR (Sri Lankan Rupee)</strong>. Payments are processed securely through <strong>Payments.lk</strong>. Subscription fees are non-refundable as detailed in our <a href="/legal.html">Return, Refund &amp; Cancellation Policy</a>.</p>
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">2. Account Registration &amp; Responsibility</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">You are responsible for maintaining the confidentiality of your login credentials and for all activity under your shop account, including actions by your staff or cashiers. You agree to provide accurate and complete business and contact information.</p>
+            </article>
 
-    <div class="section">
-        <h2>4. Acceptable Use</h2>
-        <p>You agree to use POS Podda solely for lawful retail, wholesale, inventory, and business management purposes. You must not attempt to reverse-engineer, disrupt, bypass security controls, or use the platform for any illegal or fraudulent commercial activity.</p>
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">3. Subscriptions, Pricing (LKR) &amp; PayHere Payments</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">POS Podda offers a 14-day free trial as well as paid subscription packages (Plus+ and Pro) priced in <strong>Sri Lankan Rupees (LKR)</strong> as published on our <a href="/pricing" style="color:var(--brand-cerulean);text-decoration:underline;">Pricing page</a>. All online subscription payments are processed securely inside the authenticated application via <strong>PayHere</strong> (supporting Visa, Mastercard, American Express, LankaQR, FriMi, Genie, and Online Banking).</p>
+            </article>
 
-    <div class="section">
-        <h2>5. Data Ownership &amp; Availability</h2>
-        <p>You retain full ownership of your business, inventory, customer, and sales data entered into POS Podda. While we strive for high availability and reliable cloud backups, we do not guarantee uninterrupted, error-free operation at all times.</p>
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">4. Digital Delivery &amp; Service Activation</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">POS Podda is a digital Software-as-a-Service (SaaS) platform. No physical goods are shipped. Upon successful payment authorization via PayHere, your selected subscription tier and billing cycle are activated immediately on your shop account.</p>
+            </article>
 
-    <div class="section">
-        <h2>6. Limitation of Liability</h2>
-        <p>To the maximum extent permitted by law, Synthora Software shall not be liable for any indirect, incidental, or consequential damages, including loss of profits, revenue, or data arising out of your use or inability to use the POS Podda service.</p>
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">5. Acceptable Use</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">You agree to use POS Podda solely for lawful retail, wholesale, inventory, service billing, and business management purposes. You must not attempt to reverse-engineer, disrupt, bypass security controls, or use the platform for any unlawful or fraudulent activity.</p>
+            </article>
 
-    <div class="section">
-        <h2>7. Governing Law</h2>
-        <p>These Terms &amp; Conditions are governed by and construed in accordance with the laws of the <strong>Democratic Socialist Republic of Sri Lanka</strong>, and any disputes shall be subject to the exclusive jurisdiction of the courts of Sri Lanka.</p>
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">6. Data Ownership &amp; Availability</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">You retain full ownership of all shop, inventory, supplier, customer, and sales records entered into POS Podda. While Synthora Software maintains reliable cloud infrastructure and backups, uninterrupted or error-free operation cannot be guaranteed at all times.</p>
+            </article>
 
-    <div style="text-align: center; margin-top: 40px; color: #888; font-size: 12px;">
-        &copy; 2026 Synthora Software. All rights reserved.
-    </div>
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">7. Limitation of Liability</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">To the maximum extent permitted by Sri Lankan law, Synthora Software shall not be liable for any indirect, incidental, or consequential damages, including loss of profits, revenue, or data arising out of your use or inability to use POS Podda.</p>
+            </article>
+
+            <article class="price-card" style="padding:22px 26px;">
+              <h2 style="font-size:19px;margin:0 0 8px;">8. Amendments &amp; Governing Law</h2>
+              <p style="margin:0;font-size:14.5px;color:var(--text-secondary);">Synthora Software reserves the right to update these Terms &amp; Conditions with notice on this page. These terms are governed by the laws of the <strong>Democratic Socialist Republic of Sri Lanka</strong>, and any disputes shall be subject to the exclusive jurisdiction of the courts of Sri Lanka.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          &copy; 2026 <a href="https://synthora.lk" target="_blank" rel="noopener"><strong>Synthora Software</strong></a> · 303, Godagama Road, Athurugiriya, Sri Lanka ·
+          <a href="mailto:info@synthora.lk">info@synthora.lk</a> · <a href="tel:+94789367491">+94789367491</a>
+        </div>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/about">About</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/refund">Refund Policy</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      function drawIcon() {
+        var dark = root.getAttribute('data-theme') === 'dark';
+        btn.innerHTML = dark
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+      }
+      drawIcon();
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        localStorage.setItem('pospodda_theme', next);
+        drawIcon();
+      });
+      var mBtn = document.getElementById('mobile-menu-btn');
+      var mDrawer = document.getElementById('mobile-nav-drawer');
+      if (mBtn && mDrawer) {
+        mBtn.addEventListener('click', function () {
+          var open = mDrawer.classList.toggle('open');
+          mBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      }
+    })();
+  </script>
 </body>
+
 </html>

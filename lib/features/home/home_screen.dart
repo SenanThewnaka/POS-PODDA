@@ -262,7 +262,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ],
               ),
-              backgroundColor: isDark ? const Color(0xFF1E222B) : const Color(0xFF2D3748),
+              backgroundColor: isDark ? const Color(0xFF1C1C1E) : const Color(0xFF2D3748),
               duration: const Duration(milliseconds: 900),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -330,7 +330,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ],
               ),
-              backgroundColor: isDark ? const Color(0xFF1E222B) : const Color(0xFF2D3748),
+              backgroundColor: isDark ? const Color(0xFF1C1C1E) : const Color(0xFF2D3748),
               duration: const Duration(milliseconds: 1200),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -753,7 +753,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       );
                     }
                   },
-                  color: isDark ? const Color(0xFF1E222B) : const Color(0xFFE8ECEF),
+                  color: isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   itemBuilder: (ctx) => [
                     PopupMenuItem(
@@ -1828,7 +1828,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       builder: (_, controller) {
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E222B) : const Color(0xFFE8ECEF),
+            color: isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
             boxShadow: [
               BoxShadow(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:sme_buddy/features/reports/profit_repository.dart';
+import 'package:sme_buddy/features/reports/expenses_screen.dart';
 import 'package:sme_buddy/utils/glass_scaffold.dart';
 import 'package:sme_buddy/utils/glass_card.dart';
 import 'package:sme_buddy/utils/responsive_layout.dart';
@@ -186,7 +187,19 @@ class _ProfitLossScreenState extends ConsumerState<ProfitLossScreen> {
                             Divider(color: isDark ? Colors.white24 : Colors.black12, height: 24),
                             _buildStatementRow("Gross Profit", summary.grossProfit, isBold: true, highlightColor: Colors.tealAccent),
                             const SizedBox(height: 8),
-                            _buildStatementRow("Less: Shift Payouts & Expenses", -summary.operatingExpenses, isPositive: false),
+                            _buildStatementRow("Less: Shift Cash Payouts", -summary.shiftPayouts, isPositive: false),
+                            _buildStatementRow("Less: Business Expenses", -summary.standaloneExpenses, isPositive: false),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const ExpensesScreen()),
+                                ),
+                                icon: const Icon(Icons.open_in_new, size: 14),
+                                label: const Text("Manage Expenses", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              ),
+                            ),
                             Divider(color: isDark ? Colors.white38 : Colors.black26, height: 24),
                             _buildStatementRow(
                               "NET PROFIT (BOTTOM LINE)",
@@ -202,9 +215,9 @@ class _ProfitLossScreenState extends ConsumerState<ProfitLossScreen> {
                       const SizedBox(height: 24),
 
                       // Product Profitability Leaderboard
-                      const Text(
+                      Text(
                         "Product Profitability Breakdown",
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                        style: TextStyle(color: isDark ? Colors.white : const Color(0xFF111827), fontWeight: FontWeight.bold, fontSize: 18),
                       ),
                       const SizedBox(height: 12),
                       if (summary.topProducts.isEmpty)
@@ -213,7 +226,7 @@ class _ProfitLossScreenState extends ConsumerState<ProfitLossScreen> {
                           child: Center(
                             child: Text(
                               "No product sales recorded in this period.",
-                              style: TextStyle(color: Colors.white.withOpacity(0.5)),
+                              style: TextStyle(color: isDark ? Colors.white54 : Colors.black54),
                             ),
                           ),
                         )
@@ -224,24 +237,24 @@ class _ProfitLossScreenState extends ConsumerState<ProfitLossScreen> {
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             itemCount: summary.topProducts.length,
-                            separatorBuilder: (_, __) => const Divider(color: Colors.white12, height: 1),
+                            separatorBuilder: (_, __) => Divider(color: isDark ? Colors.white12 : Colors.black12, height: 1),
                             itemBuilder: (ctx, idx) {
                               final p = summary.topProducts[idx];
                               return ListTile(
                                 dense: true,
                                 leading: CircleAvatar(
                                   radius: 14,
-                                  backgroundColor: const Color(0xFF6366F1).withOpacity(0.2),
+                                  backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
                                   child: Text(
                                     "${idx + 1}",
                                     style: const TextStyle(color: Color(0xFF818CF8), fontSize: 11, fontWeight: FontWeight.bold),
                                   ),
                                 ),
                                 title: Text(p.productName,
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                                    style: TextStyle(color: isDark ? Colors.white : const Color(0xFF111827), fontWeight: FontWeight.bold, fontSize: 14)),
                                 subtitle: Text(
                                   "Sold: ${p.quantitySold}  •  Rev: Rs. ${p.revenue.toStringAsFixed(0)}  •  Cost: Rs. ${p.cost.toStringAsFixed(0)}",
-                                  style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 12),
+                                  style: TextStyle(color: isDark ? Colors.white60 : Colors.black54, fontSize: 12),
                                 ),
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -250,14 +263,14 @@ class _ProfitLossScreenState extends ConsumerState<ProfitLossScreen> {
                                     Text(
                                       "Rs. ${p.profit.toStringAsFixed(2)}",
                                       style: TextStyle(
-                                        color: p.profit >= 0 ? Colors.greenAccent : Colors.redAccent,
+                                        color: p.profit >= 0 ? Colors.green : Colors.redAccent,
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14,
                                       ),
                                     ),
                                     Text(
                                       "${p.marginPercent.toStringAsFixed(1)}% margin",
-                                      style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
+                                      style: TextStyle(color: isDark ? Colors.white54 : Colors.black54, fontSize: 11),
                                     ),
                                   ],
                                 ),

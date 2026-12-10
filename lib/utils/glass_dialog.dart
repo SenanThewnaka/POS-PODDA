@@ -39,8 +39,8 @@ class GlassDialog extends StatelessWidget {
       child: GlassCard(
         width: width,
         borderRadius: 24,
-        padding: const EdgeInsets.all(0), 
-        color: isDark ? const Color(0xFF1E222B) : const Color(0xFFE8ECEF),
+        padding: const EdgeInsets.all(0),
+        color: isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -49,7 +49,11 @@ class GlassDialog extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: isDark ? const Color(0xFF282E3A) : const Color(0xFFCBD5E1))),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E7EB),
+                    ),
+                  ),
                 ),
                 child: Text(
                   title!.toUpperCase(), 
@@ -72,7 +76,7 @@ class GlassDialog extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF161920) : const Color(0xFFDFE4EA),
+                  color: isDark ? const Color(0xFF141416) : const Color(0xFFF3F4F6),
                   borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
                 ),
                 child: Row(

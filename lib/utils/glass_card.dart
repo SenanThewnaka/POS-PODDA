@@ -12,6 +12,7 @@ class GlassCard extends StatefulWidget {
   final Color? color;
   final double borderRadius;
   final BoxBorder? border;
+  final bool accentTopBorder;
 
   const GlassCard({
     super.key,
@@ -26,6 +27,7 @@ class GlassCard extends StatefulWidget {
     this.borderRadius = 20.0,
     this.border,
     this.color,
+    this.accentTopBorder = false,
   });
 
   @override
@@ -34,63 +36,56 @@ class GlassCard extends StatefulWidget {
 
 class _GlassCardState extends State<GlassCard> {
   bool _isPressed = false;
+  bool _isHovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    // Pronounced Physical Neumorphism (Warm Ceramic & Deep Charcoal Clay)
-    final defaultBaseColor = isDark ? const Color(0xFF1E222B) : const Color(0xFFE8ECEF);
-    final cardColor = widget.color ?? defaultBaseColor;
-    
-    final defaultBorder = isDark
-        ? Border.all(color: Colors.white.withValues(alpha: 0.05), width: 1.0)
-        : Border.all(color: Colors.white.withValues(alpha: 0.75), width: 1.0);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isInteractive =
+        widget.onTap != null || widget.onLongPress != null || widget.onDoubleTap != null;
 
-    // Tactile physical dual shadows
+    final defaultBaseColor = isDark ? const Color(0xFF162635) : const Color(0xFFFFFFFF);
+    final cardColor = widget.color ?? defaultBaseColor;
+
+    final defaultBorder = isDark
+        ? Border.all(
+            color: const Color(0xFF96C6DE).withValues(alpha: _isHovered ? 0.28 : 0.14),
+            width: 1.0,
+          )
+        : Border.all(
+            color: const Color(0xFF2C6B8A).withValues(alpha: _isHovered ? 0.30 : 0.14),
+            width: 1.0,
+          );
+
     final List<BoxShadow> shadows = isDark
         ? [
-            // Top-left soft specular light source
             BoxShadow(
-              color: const Color(0xFF2C323F).withValues(alpha: _isPressed ? 0.3 : 0.65),
-              blurRadius: _isPressed ? 4 : 8,
-              offset: _isPressed ? const Offset(-2, -2) : const Offset(-4, -4),
+              color: Colors.black.withValues(alpha: _isPressed ? 0.20 : 0.36),
+              blurRadius: _isPressed ? 6 : (_isHovered ? 28 : 22),
+              offset: Offset(0, _isPressed ? 3 : 10),
             ),
-            // Bottom-right deep ambient drop shadow
             BoxShadow(
-              color: Colors.black.withValues(alpha: _isPressed ? 0.5 : 0.75),
-              blurRadius: _isPressed ? 5 : 10,
-              offset: _isPressed ? const Offset(2, 2) : const Offset(4, 4),
+              color: Colors.black.withValues(alpha: 0.20),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
             ),
           ]
         : [
-            // Top-left crisp white light source
             BoxShadow(
-              color: Colors.white.withValues(alpha: _isPressed ? 0.6 : 0.95),
-              blurRadius: _isPressed ? 5 : 10,
-              offset: _isPressed ? const Offset(-2, -2) : const Offset(-5, -5),
+              color: const Color(0xFF0F1B24).withValues(alpha: _isPressed ? 0.04 : 0.09),
+              blurRadius: _isPressed ? 6 : (_isHovered ? 28 : 22),
+              offset: Offset(0, _isPressed ? 3 : 10),
             ),
-            // Bottom-right rich clay shadow
             BoxShadow(
-              color: const Color(0xFFA3B1C2).withValues(alpha: _isPressed ? 0.4 : 0.65),
-              blurRadius: _isPressed ? 6 : 10,
-              offset: _isPressed ? const Offset(2, 2) : const Offset(5, 5),
+              color: const Color(0xFF2C6B8A).withValues(alpha: 0.06),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
             ),
           ];
 
-    Widget content = AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      curve: Curves.easeInOut,
-      width: widget.width,
-      height: widget.height,
-      margin: widget.margin,
+    final innerContent = Padding(
       padding: widget.padding ?? const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        border: widget.border ?? defaultBorder,
-        boxShadow: shadows,
-      ),
       child: Material(
         type: MaterialType.transparency,
         borderRadius: BorderRadius.circular(widget.borderRadius),
@@ -98,24 +93,70 @@ class _GlassCardState extends State<GlassCard> {
       ),
     );
 
-    if (widget.onTap != null || widget.onLongPress != null || widget.onDoubleTap != null) {
-      return GestureDetector(
-        onTapDown: (_) {
-          if (mounted) setState(() => _isPressed = true);
+    Widget cardBody = AnimatedContainer(
+      duration: const Duration(milliseconds: 170),
+      curve: Curves.easeOutCubic,
+      width: widget.width,
+      height: widget.height,
+      margin: widget.margin,
+      transformAlignment: Alignment.center,
+      transform: isInteractive && _isHovered && !_isPressed
+          ? (Matrix4.identity()
+            ..setEntry(3, 2, 0.001)
+            ..rotateX(-0.015))
+          : Matrix4.identity(),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+        border: widget.border ?? defaultBorder,
+        boxShadow: shadows,
+      ),
+      child: widget.accentTopBorder
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(widget.borderRadius),
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: theme.colorScheme.primary, width: 3.5),
+                  ),
+                ),
+                child: innerContent,
+              ),
+            )
+          : innerContent,
+    );
+
+    if (isInteractive) {
+      cardBody = MouseRegion(
+        onEnter: (_) {
+          if (mounted) setState(() => _isHovered = true);
         },
-        onTapUp: (_) {
-          if (mounted) setState(() => _isPressed = false);
+        onExit: (_) {
+          if (mounted) setState(() => _isHovered = false);
         },
-        onTapCancel: () {
-          if (mounted) setState(() => _isPressed = false);
-        },
-        onTap: widget.onTap,
-        onDoubleTap: widget.onDoubleTap,
-        onLongPress: widget.onLongPress,
-        child: content,
+        child: GestureDetector(
+          onTapDown: (_) {
+            if (mounted) setState(() => _isPressed = true);
+          },
+          onTapUp: (_) {
+            if (mounted) setState(() => _isPressed = false);
+          },
+          onTapCancel: () {
+            if (mounted) setState(() => _isPressed = false);
+          },
+          onTap: widget.onTap,
+          onDoubleTap: widget.onDoubleTap,
+          onLongPress: widget.onLongPress,
+          child: AnimatedScale(
+            scale: _isPressed ? 0.985 : (_isHovered ? 1.008 : 1.0),
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            child: cardBody,
+          ),
+        ),
       );
     }
 
-    return content;
+    return cardBody;
   }
 }

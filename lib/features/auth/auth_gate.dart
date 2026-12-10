@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sme_buddy/features/auth/auth_repository.dart';
 import 'package:sme_buddy/features/auth/login_screen.dart';
-import 'package:sme_buddy/features/auth/verify_email_screen.dart';
 import 'package:sme_buddy/features/home/dashboard_screen.dart';
 import 'package:sme_buddy/features/users/user_repository.dart';
 import 'package:sme_buddy/features/auth/setup_shop_screen.dart';
@@ -29,9 +28,6 @@ class _AuthGateState extends ConsumerState<AuthGate> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      WebLoader.hide();
-    });
     _checkInitialLockState();
     DeviceSessionService.getLocalSessionId().then((id) {
       if (mounted) setState(() => _localSessionId = id);
@@ -108,6 +104,7 @@ class _AuthGateState extends ConsumerState<AuthGate> with WidgetsBindingObserver
     return authState.when(
       data: (user) {
         if (user == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => WebLoader.hide());
           return const LoginScreen();
         }
 
@@ -115,8 +112,9 @@ class _AuthGateState extends ConsumerState<AuthGate> with WidgetsBindingObserver
 
         return userProfileAsync.when(
           data: (profile) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => WebLoader.hide());
             if (profile == null) {
-              return user.emailVerified ? const SetupShopScreen() : const VerifyEmailScreen();
+              return const SetupShopScreen();
             }
             if (!profile.isActive) {
               return const Scaffold(
@@ -131,12 +129,6 @@ class _AuthGateState extends ConsumerState<AuthGate> with WidgetsBindingObserver
                   ),
                 ),
               );
-            }
-
-            // Staff accounts use synthetic shop email addresses without inboxes.
-            // Only owner accounts require Firebase Auth email verification.
-            if (profile.role == 'owner' && !user.emailVerified) {
-              return const VerifyEmailScreen();
             }
 
             // Set Analytics user properties on every app open

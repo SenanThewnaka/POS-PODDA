@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sme_buddy/features/reports/sale_model.dart';
@@ -488,5 +489,201 @@ class SalesRepository {
       throw Exception("Sale $saleId not found after updating payment details");
     }
     return updated;
+  }
+
+  // 7. Void Bill or Partial Sales Return (Owner-only, Atomic)
+  Future<Sale> voidOrReturnSale({
+    required Sale sale,
+    required Map<String, double> returnQuantities,
+    required String reason,
+    required bool isFullVoid,
+    bool restockItems = true,
+  }) async {
+    final bool isOwner = currentUser.role == 'owner' || currentUser.uid == currentUser.shopId;
+    if (!isOwner) {
+      throw Exception("Only the shop owner can void or return bills.");
+    }
+    if (sale.isVoided) {
+      throw Exception("This bill has already been voided.");
+    }
+
+    final List<ReturnedItem> newReturns = [];
+    double computedRefund = 0.0;
+
+    for (final item in sale.items) {
+      final alreadyReturned = sale.returnedQuantityFor(item.productId);
+      final remainingQty = (item.quantity - alreadyReturned).clamp(0.0, double.infinity);
+      if (remainingQty <= 0.0001) continue;
+
+      final double qtyToReturn = isFullVoid
+          ? remainingQty
+          : (returnQuantities[item.productId] ?? 0.0);
+
+      if (qtyToReturn <= 0.0001) continue;
+      if (qtyToReturn > remainingQty + 0.0001) {
+        throw Exception("Return quantity for ${item.productName} exceeds remaining quantity.");
+      }
+
+      final lineRefund = qtyToReturn * item.unitPrice;
+      computedRefund += lineRefund;
+      newReturns.add(ReturnedItem(
+        productId: item.productId,
+        productName: item.productName,
+        quantity: qtyToReturn,
+        unitPrice: item.unitPrice,
+        costPrice: item.costPrice,
+        refundAmount: lineRefund,
+      ));
+    }
+
+    if (newReturns.isEmpty && !isFullVoid) {
+      throw Exception("Select at least one item to return.");
+    }
+
+    final double deltaRefund = isFullVoid
+        ? sale.netAmount
+        : computedRefund.clamp(0.0, sale.netAmount);
+
+    final List<ReturnedItem> mergedReturns = [...sale.returnedItems, ...newReturns];
+    final double newRefundedAmount = sale.refundedAmount + deltaRefund;
+
+    bool allItemsReturned = true;
+    for (final item in sale.items) {
+      double returnedSum = 0.0;
+      for (final r in mergedReturns) {
+        if (r.productId == item.productId) returnedSum += r.quantity;
+      }
+      if (returnedSum < item.quantity - 0.0001) {
+        allItemsReturned = false;
+        break;
+      }
+    }
+
+    final String newStatus = (isFullVoid || allItemsReturned) ? 'VOIDED' : 'PARTIALLY_RETURNED';
+
+    // Proportional stats & credit reversal
+    double cashDelta = 0.0;
+    double creditDelta = 0.0;
+    if (sale.paymentMethod == 'CASH') {
+      cashDelta = deltaRefund;
+    } else if (sale.paymentMethod == 'CREDIT') {
+      creditDelta = deltaRefund;
+    } else if (sale.paymentMethod == 'SPLIT') {
+      final double splitCredit = sale.splitPayments?['CREDIT'] ?? 0.0;
+      final double splitCash = sale.splitPayments?['CASH'] ?? 0.0;
+      // Apply against credit first, then cash
+      creditDelta = min(deltaRefund, splitCredit);
+      final double remainingAfterCredit = (deltaRefund - creditDelta).clamp(0.0, double.infinity);
+      cashDelta = min(remainingAfterCredit, splitCash);
+    }
+
+    final saleRef = _collection.doc(sale.id);
+    final dateStr = DateFormat('yyyy_MM_dd').format(sale.timestamp);
+    final statsRef = _statsCollection.doc(dateStr);
+    final productsCollection = FirebaseFirestore.instance
+        .collection('users')
+        .doc(currentUser.shopId)
+        .collection('products');
+
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      // 1. Read sale first
+      final freshSaleSnap = await transaction.get(saleRef);
+      if (!freshSaleSnap.exists) {
+        throw Exception("Sale record not found.");
+      }
+      final freshSale = Sale.fromMap(freshSaleSnap.data() as Map<String, dynamic>);
+      if (freshSale.isVoided) {
+        throw Exception("This bill has already been voided.");
+      }
+
+      // 2. Read customer if credit adjustment needed
+      DocumentSnapshot? customerSnap;
+      DocumentReference? customerRef;
+      if (creditDelta > 0 && sale.customerId != null && sale.customerId!.isNotEmpty) {
+        customerRef = _customerCollection.doc(sale.customerId);
+        customerSnap = await transaction.get(customerRef);
+      }
+
+      // 3. Read products to restock
+      final Map<String, DocumentSnapshot> productSnaps = {};
+      if (restockItems) {
+        for (final r in newReturns) {
+          if (r.productId.isEmpty) continue;
+          final pRef = productsCollection.doc(r.productId);
+          productSnaps[r.productId] = await transaction.get(pRef);
+        }
+      }
+
+      // 4. Update Sale
+      transaction.update(saleRef, {
+        'status': newStatus,
+        'refundedAmount': newRefundedAmount,
+        'returnedItems': mergedReturns.map((x) => x.toMap()).toList(),
+        'voidReason': reason.trim(),
+        'voidedAt': FieldValue.serverTimestamp(),
+        'voidedBy': currentUser.name,
+        if (newStatus == 'VOIDED') 'isFullyPaid': true,
+      });
+
+      // 5. Decrement daily stats
+      transaction.set(statsRef, {
+        'totalSales': FieldValue.increment(-deltaRefund),
+        if (cashDelta > 0) 'cashInHand': FieldValue.increment(-cashDelta),
+        if (creditDelta > 0) 'creditGiven': FieldValue.increment(-creditDelta),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      // 6. Reduce customer credit balance safely
+      if (customerRef != null && customerSnap != null && customerSnap.exists) {
+        final cData = customerSnap.data() as Map<String, dynamic>?;
+        final double currentBalance = (cData?['currentBalance'] ?? 0.0).toDouble();
+        if (currentBalance > 0) {
+          final double reduction = min(creditDelta, currentBalance);
+          if (reduction > 0) {
+            transaction.update(customerRef, {
+              'currentBalance': FieldValue.increment(-reduction),
+            });
+          }
+        }
+      }
+
+      // 7. Restock physical products and create restock batch
+      if (restockItems) {
+        final batchTag = 'RETURN-${sale.id.substring(0, min(6, sale.id.length))}';
+        for (final r in newReturns) {
+          final pSnap = productSnaps[r.productId];
+          if (pSnap == null || !pSnap.exists) continue;
+          final pData = pSnap.data() as Map<String, dynamic>?;
+          if (pData == null || pData['productType'] == 'SERVICE' || pData['stockType'] == 'service') {
+            continue;
+          }
+          final pRef = productsCollection.doc(r.productId);
+          transaction.update(pRef, {
+            'currentStock': FieldValue.increment(r.quantity),
+          });
+          final batchRef = pRef.collection('batches').doc();
+          transaction.set(batchRef, {
+            'id': batchRef.id,
+            'productId': r.productId,
+            'costPrice': r.costPrice,
+            'sellingPrice': r.unitPrice,
+            'currentStock': r.quantity,
+            'createdAt': DateTime.now().millisecondsSinceEpoch,
+            'isActive': true,
+            'batchNumber': batchTag,
+          });
+        }
+      }
+    });
+
+    return sale.copyWith(
+      status: newStatus,
+      refundedAmount: newRefundedAmount,
+      returnedItems: mergedReturns,
+      voidReason: reason.trim(),
+      voidedAt: DateTime.now(),
+      voidedBy: currentUser.name,
+      isFullyPaid: newStatus == 'VOIDED' ? true : sale.isFullyPaid,
+    );
   }
 }

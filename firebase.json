@@ -58,6 +58,7 @@
     }
   ],
   "hosting": {
+    "site": "pos-podda",
     "public": "build/web",
     "cleanUrls": true,
     "ignore": [
@@ -111,7 +112,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache, no-store, must-revalidate"
+            "value": "public, max-age=3600, stale-while-revalidate=86400"
           }
         ]
       },

@@ -50,81 +50,24 @@ class _NeumorphicCardState extends State<NeumorphicCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isConcave = widget.elevation == NeumorphicElevation.concave || _isPressed;
 
-    // Default base colors (Warm Ceramic & Deep Charcoal Clay)
+    // Crisp LMT-GO Inspired Elevated Surface
     final Color surfaceColor = widget.color ??
         (isDark
-            ? (isConcave ? const Color(0xFF161920) : const Color(0xFF1E222B))
-            : (isConcave ? const Color(0xFFDFE4EA) : const Color(0xFFE8ECEF)));
+            ? (isConcave ? const Color(0xFF141416) : const Color(0xFF1C1C1E))
+            : (isConcave ? const Color(0xFFF3F4F6) : const Color(0xFFFFFFFF)));
 
-    // Shadow configuration
+    // Single soft drop shadow
     List<BoxShadow> shadows = [];
-    if (widget.elevation != NeumorphicElevation.flat) {
-      if (isConcave) {
-        // Sunken / Inset effect
-        shadows = isDark
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  offset: const Offset(2, 2),
-                  blurRadius: 4,
-                ),
-                BoxShadow(
-                  color: const Color(0xFF2C323F).withValues(alpha: 0.3),
-                  offset: const Offset(-2, -2),
-                  blurRadius: 4,
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: const Color(0xFFA3B1C2).withValues(alpha: 0.5),
-                  offset: const Offset(2, 2),
-                  blurRadius: 4,
-                ),
-                BoxShadow(
-                  color: Colors.white.withValues(alpha: 0.9),
-                  offset: const Offset(-2, -2),
-                  blurRadius: 4,
-                ),
-              ];
-      } else {
-        // Extruded Outset effect
-        final double dist = widget.elevation == NeumorphicElevation.pronounced
-            ? 6.0
-            : (widget.elevation == NeumorphicElevation.subtle ? 2.5 : 4.5);
-        final double blur = widget.elevation == NeumorphicElevation.pronounced
-            ? 12.0
-            : (widget.elevation == NeumorphicElevation.subtle ? 6.0 : 9.0);
-
-        shadows = isDark
-            ? [
-                // Top-left soft highlight
-                BoxShadow(
-                  color: const Color(0xFF2C323F).withValues(alpha: 0.6),
-                  offset: Offset(-dist * 0.7, -dist * 0.7),
-                  blurRadius: blur,
-                ),
-                // Bottom-right dark drop shadow
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.75),
-                  offset: Offset(dist, dist),
-                  blurRadius: blur,
-                ),
-              ]
-            : [
-                // Top-left white light source
-                BoxShadow(
-                  color: Colors.white.withValues(alpha: 0.95),
-                  offset: Offset(-dist, -dist),
-                  blurRadius: blur,
-                ),
-                // Bottom-right warm ceramic shadow
-                BoxShadow(
-                  color: const Color(0xFFA3B1C2).withValues(alpha: 0.65),
-                  offset: Offset(dist, dist),
-                  blurRadius: blur,
-                ),
-              ];
-      }
+    if (widget.elevation != NeumorphicElevation.flat && !isConcave) {
+      shadows = [
+        BoxShadow(
+          color: isDark
+              ? Colors.black.withValues(alpha: 0.25)
+              : const Color(0xFF0F172A).withValues(alpha: 0.05),
+          offset: const Offset(0, 4),
+          blurRadius: 12,
+        ),
+      ];
     }
 
     final cardContent = Container(
@@ -138,8 +81,8 @@ class _NeumorphicCardState extends State<NeumorphicCard> {
         border: widget.border ??
             Border.all(
               color: isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.white.withValues(alpha: 0.6),
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFE5E7EB),
               width: 1,
             ),
         boxShadow: shadows,
@@ -201,7 +144,7 @@ class _NeumorphicButtonState extends State<NeumorphicButton> {
     final active = widget.isSelected || _isPressed;
 
     final baseColor = widget.color ??
-        (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9));
+        (isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF));
 
     return GestureDetector(
       onTapDown: widget.onPressed == null ? null : (_) => setState(() => _isPressed = true),
@@ -218,43 +161,19 @@ class _NeumorphicButtonState extends State<NeumorphicButton> {
           borderRadius: BorderRadius.circular(widget.borderRadius),
           border: Border.all(
             color: active
-                ? const Color(0xFF6366F1).withValues(alpha: 0.5)
-                : (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.7)),
+                ? const Color(0xFF6366F1).withValues(alpha: 0.6)
+                : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E7EB)),
             width: active ? 1.5 : 1,
           ),
-          boxShadow: active
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    offset: const Offset(1.5, 1.5),
-                    blurRadius: 3,
-                  ),
-                ]
-              : (isDark
-                  ? [
-                      BoxShadow(
-                        color: const Color(0xFF334155).withValues(alpha: 0.4),
-                        offset: const Offset(-2, -2),
-                        blurRadius: 5,
-                      ),
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        offset: const Offset(3, 3),
-                        blurRadius: 6,
-                      ),
-                    ]
-                  : [
-                      BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        offset: const Offset(-2.5, -2.5),
-                        blurRadius: 5,
-                      ),
-                      BoxShadow(
-                        color: const Color(0xFF94A3B8).withValues(alpha: 0.35),
-                        offset: const Offset(2.5, 2.5),
-                        blurRadius: 5,
-                      ),
-                    ]),
+          boxShadow: [
+            BoxShadow(
+              color: isDark
+                  ? Colors.black.withValues(alpha: active ? 0.15 : 0.25)
+                  : const Color(0xFF0F172A).withValues(alpha: active ? 0.02 : 0.05),
+              offset: const Offset(0, 3),
+              blurRadius: 8,
+            ),
+          ],
         ),
         child: widget.child,
       ),

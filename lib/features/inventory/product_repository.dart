@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sme_buddy/features/auth/auth_repository.dart';
 import 'product_model.dart';
 import 'stock_batch_model.dart';
+import 'stock_adjustment_model.dart';
 
 import 'package:sme_buddy/features/users/user_repository.dart';
 
@@ -16,6 +17,14 @@ final productRepositoryProvider = Provider((ref) {
 
 final productsStreamProvider = StreamProvider<List<Product>>((ref) {
   return ref.watch(productRepositoryProvider).productsStream();
+});
+
+final stockAdjustmentsStreamProvider = StreamProvider.autoDispose<List<StockAdjustment>>((ref) {
+  return ref.watch(productRepositoryProvider).getStockAdjustmentsStream();
+});
+
+final expiringBatchesProvider = FutureProvider.autoDispose<List<ExpiringBatchInfo>>((ref) {
+  return ref.watch(productRepositoryProvider).getExpiringBatches();
 });
 
 
@@ -550,6 +559,144 @@ class ProductRepository {
        }
     }
     return lowStock;
+  }
+
+  CollectionReference get _adjustmentsCollection => FirebaseFirestore.instance
+      .collection('shops')
+      .doc(userId)
+      .collection('stock_adjustments');
+
+  Stream<List<StockAdjustment>> getStockAdjustmentsStream() {
+    return _adjustmentsCollection
+        .orderBy('adjustedAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((doc) => StockAdjustment.fromMap(doc.data() as Map<String, dynamic>, id: doc.id))
+            .toList());
+  }
+
+  Future<void> recordStockAdjustment({
+    required Product product,
+    required double quantityChange,
+    required String reason,
+    String? batchId,
+    String? notes,
+    String? adjustedById,
+    String? adjustedByName,
+  }) async {
+    if (quantityChange == 0) {
+      throw Exception("Adjustment quantity cannot be zero.");
+    }
+
+    final productRef = _collection.doc(product.id);
+    final adjRef = _adjustmentsCollection.doc();
+
+    List<StockBatch> activeBatches = [];
+    if (batchId == null && quantityChange < 0) {
+      activeBatches = await getActiveBatches(product.id);
+    }
+
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final prodSnap = await transaction.get(productRef);
+      if (!prodSnap.exists) {
+        throw Exception("Product not found.");
+      }
+      final prodData = prodSnap.data() as Map<String, dynamic>;
+      final double previousStock = (prodData['currentStock'] ?? 0.0).toDouble();
+      final double newStock = (previousStock + quantityChange).clamp(0.0, double.infinity);
+
+      DocumentSnapshot? specificBatchSnap;
+      DocumentReference? specificBatchRef;
+      if (batchId != null && batchId.isNotEmpty) {
+        specificBatchRef = productRef.collection('batches').doc(batchId);
+        specificBatchSnap = await transaction.get(specificBatchRef);
+      }
+
+      transaction.update(productRef, {'currentStock': newStock});
+
+      if (specificBatchRef != null && specificBatchSnap != null && specificBatchSnap.exists) {
+        final bData = specificBatchSnap.data() as Map<String, dynamic>;
+        final double oldBatchStock = (bData['currentStock'] ?? 0.0).toDouble();
+        final double newBatchStock = (oldBatchStock + quantityChange).clamp(0.0, double.infinity);
+        transaction.update(specificBatchRef, {
+          'currentStock': newBatchStock,
+          if (newBatchStock <= 0.0001) 'isActive': false,
+        });
+      } else if (quantityChange < 0 && activeBatches.isNotEmpty) {
+        double remainingToDeduct = -quantityChange;
+        for (final batch in activeBatches) {
+          if (remainingToDeduct <= 0.0001) break;
+          final double take = remainingToDeduct < batch.currentStock ? remainingToDeduct : batch.currentStock;
+          final double left = (batch.currentStock - take).clamp(0.0, double.infinity);
+          final bRef = productRef.collection('batches').doc(batch.id);
+          transaction.update(bRef, {
+            'currentStock': left,
+            if (left <= 0.0001) 'isActive': false,
+          });
+          remainingToDeduct -= take;
+        }
+      }
+
+      final double costImpact = quantityChange.abs() * product.costPrice;
+      final adjustment = StockAdjustment(
+        id: adjRef.id,
+        productId: product.id,
+        productName: product.name,
+        batchId: batchId,
+        quantityChange: quantityChange,
+        previousStock: previousStock,
+        newStock: newStock,
+        reason: reason,
+        notes: notes?.trim().isEmpty == true ? null : notes?.trim(),
+        costImpact: costImpact,
+        adjustedAt: DateTime.now(),
+        adjustedById: adjustedById,
+        adjustedByName: adjustedByName,
+      );
+      transaction.set(adjRef, adjustment.toMap());
+    });
+  }
+
+  Future<List<ExpiringBatchInfo>> getExpiringBatches({int withinDays = 30}) async {
+    final prodSnap = await _collection.where('isActive', isEqualTo: true).get();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final cutoff = today.add(Duration(days: withinDays));
+
+    final List<ExpiringBatchInfo> results = [];
+
+    for (final pDoc in prodSnap.docs) {
+      final pData = pDoc.data() as Map<String, dynamic>;
+      pData['id'] = pDoc.id;
+      final product = Product.fromMap(pData);
+      if (product.isService) continue;
+
+      final batchesSnap = await _collection
+          .doc(product.id)
+          .collection('batches')
+          .where('currentStock', isGreaterThan: 0)
+          .get();
+
+      for (final bDoc in batchesSnap.docs) {
+        final bData = bDoc.data();
+        bData['id'] = bDoc.id;
+        final batch = StockBatch.fromMap(bData);
+        if (!batch.isActive || batch.expiryDate == null) continue;
+
+        final expDay = DateTime(batch.expiryDate!.year, batch.expiryDate!.month, batch.expiryDate!.day);
+        if (!expDay.isAfter(cutoff)) {
+          final daysLeft = expDay.difference(today).inDays;
+          results.add(ExpiringBatchInfo(
+            product: product,
+            batch: batch,
+            daysUntilExpiry: daysLeft,
+          ));
+        }
+      }
+    }
+
+    results.sort((a, b) => a.daysUntilExpiry.compareTo(b.daysUntilExpiry));
+    return results;
   }
 }
 

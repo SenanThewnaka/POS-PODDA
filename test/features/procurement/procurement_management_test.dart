@@ -9,6 +9,7 @@ import 'package:sme_buddy/features/inventory/product_repository.dart';
 import 'package:sme_buddy/features/inventory/stock_batch_model.dart';
 import 'package:sme_buddy/features/procurement/grn_model.dart';
 import 'package:sme_buddy/features/procurement/supplier_model.dart';
+import 'package:sme_buddy/features/procurement/supplier_payment_model.dart';
 import 'package:sme_buddy/features/procurement/procurement_repository.dart';
 import 'package:sme_buddy/features/procurement/suppliers_screen.dart';
 import 'package:sme_buddy/features/procurement/create_grn_screen.dart';
@@ -34,6 +35,18 @@ class FakeProcurementRepository implements ProcurementRepository {
       StreamController<List<SupplierModel>>.broadcast();
   final StreamController<List<GRNModel>> _grnStreamCtrl =
       StreamController<List<GRNModel>>.broadcast();
+
+  @override
+  Stream<List<SupplierPaymentModel>> getSupplierPaymentsStream({String? grnId}) =>
+      Stream.value(const []);
+
+  @override
+  Future<void> recordSupplierPayment({
+    required GRNModel grn,
+    required double amount,
+    required String paymentMethod,
+    String? notes,
+  }) async {}
 
   FakeProcurementRepository({
     UserModel? user,

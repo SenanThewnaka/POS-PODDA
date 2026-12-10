@@ -1,7 +1,7 @@
 {
     "name": "POS Podda",
     "short_name": "POS Podda",
-    "start_url": ".",
+    "start_url": "/app",
     "display": "standalone",
     "background_color": "#080b11",
     "theme_color": "#080b11",

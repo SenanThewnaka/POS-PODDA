@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sme_buddy/features/users/user_repository.dart';
 import 'package:sme_buddy/features/users/user_model.dart';
 import 'package:sme_buddy/features/reports/sale_model.dart';
+import 'package:sme_buddy/features/reports/expense_model.dart';
 import 'package:sme_buddy/features/shifts/shift_model.dart';
 
 class ProductProfitItem {
@@ -32,6 +33,9 @@ class ProfitSummary {
   final double grossProfit;
   final double grossMarginPercent;
   final double operatingExpenses;
+  final double shiftPayouts;
+  final double standaloneExpenses;
+  final double totalRefunds;
   final double netProfit;
   final double netMarginPercent;
   final int transactionCount;
@@ -43,6 +47,9 @@ class ProfitSummary {
     required this.grossProfit,
     required this.grossMarginPercent,
     required this.operatingExpenses,
+    this.shiftPayouts = 0.0,
+    this.standaloneExpenses = 0.0,
+    this.totalRefunds = 0.0,
     required this.netProfit,
     required this.netMarginPercent,
     required this.transactionCount,
@@ -92,6 +99,11 @@ class ProfitRepository {
       .doc(currentUser.shopId)
       .collection('shifts');
 
+  CollectionReference get _expensesCollection => FirebaseFirestore.instance
+      .collection('shops')
+      .doc(currentUser.shopId)
+      .collection('expenses');
+
   Future<ProfitSummary> getProfitSummary(DateTime start, DateTime end) async {
     // 1. Fetch sales in date range
     final salesSnap = await _salesCollection
@@ -101,29 +113,42 @@ class ProfitRepository {
 
     double totalRev = 0.0;
     double totalCost = 0.0;
+    double totalRefunds = 0.0;
+    int validTxCount = 0;
     final Map<String, _ProductAccumulator> productMap = {};
 
     for (final doc in salesSnap.docs) {
       final sale = Sale.fromMap(doc.data() as Map<String, dynamic>);
-      totalRev += sale.totalAmount;
+      if (sale.isVoided) {
+        totalRefunds += sale.totalAmount;
+        continue;
+      }
+
+      validTxCount++;
+      totalRev += sale.netAmount;
+      totalRefunds += sale.refundedAmount;
 
       for (final item in sale.items) {
-        final lineRev = item.subTotal;
-        final lineCost = item.quantity * item.costPrice;
+        final returnedQty = sale.returnedQuantityFor(item.productId);
+        final netQty = (item.quantity - returnedQty).clamp(0.0, double.infinity);
+        if (netQty <= 0.0001) continue;
+
+        final lineRev = netQty * item.unitPrice;
+        final lineCost = netQty * item.costPrice;
         totalCost += lineCost;
 
         final acc = productMap.putIfAbsent(
           item.productId,
           () => _ProductAccumulator(productId: item.productId, productName: item.productName),
         );
-        acc.quantity += item.quantity;
+        acc.quantity += netQty;
         acc.revenue += lineRev;
         acc.cost += lineCost;
       }
     }
 
-    // 2. Fetch shifts in date range to calculate operating expenses (Cash-Outs)
-    double totalExpenses = 0.0;
+    // 2. Fetch shifts in date range to calculate shift cash payouts
+    double shiftPayouts = 0.0;
     try {
       final shiftsSnap = await _shiftsCollection
           .where('openedAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
@@ -132,12 +157,29 @@ class ProfitRepository {
 
       for (final doc in shiftsSnap.docs) {
         final shift = ShiftModel.fromMap(doc.data() as Map<String, dynamic>);
-        totalExpenses += shift.cashOutTotal;
+        shiftPayouts += shift.cashOutTotal;
       }
     } catch (_) {
       // Fallback if index or shift query fails
     }
 
+    // 3. Fetch standalone business expenses in date range
+    double standaloneExpenses = 0.0;
+    try {
+      final expSnap = await _expensesCollection
+          .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+          .where('date', isLessThanOrEqualTo: Timestamp.fromDate(end))
+          .get();
+
+      for (final doc in expSnap.docs) {
+        final exp = ExpenseModel.fromMap(doc.data() as Map<String, dynamic>, id: doc.id);
+        standaloneExpenses += exp.amount;
+      }
+    } catch (_) {
+      // Fallback if expenses collection query fails
+    }
+
+    final totalExpenses = shiftPayouts + standaloneExpenses;
     final grossProfit = totalRev - totalCost;
     final grossMargin = totalRev > 0 ? (grossProfit / totalRev) * 100 : 0.0;
     final netProfit = grossProfit - totalExpenses;
@@ -166,9 +208,12 @@ class ProfitRepository {
       grossProfit: grossProfit,
       grossMarginPercent: grossMargin,
       operatingExpenses: totalExpenses,
+      shiftPayouts: shiftPayouts,
+      standaloneExpenses: standaloneExpenses,
+      totalRefunds: totalRefunds,
       netProfit: netProfit,
       netMarginPercent: netMargin,
-      transactionCount: salesSnap.docs.length,
+      transactionCount: validTxCount,
       topProducts: productList,
     );
   }

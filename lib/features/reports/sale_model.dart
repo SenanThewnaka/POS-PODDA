@@ -48,6 +48,46 @@ class SaleItem {
   }
 }
 
+class ReturnedItem {
+  final String productId;
+  final String productName;
+  final double quantity;
+  final double unitPrice;
+  final double costPrice;
+  final double refundAmount;
+
+  ReturnedItem({
+    required this.productId,
+    required this.productName,
+    required this.quantity,
+    required this.unitPrice,
+    this.costPrice = 0.0,
+    required this.refundAmount,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'productId': productId,
+      'productName': productName,
+      'quantity': quantity,
+      'unitPrice': unitPrice,
+      'costPrice': costPrice,
+      'refundAmount': refundAmount,
+    };
+  }
+
+  factory ReturnedItem.fromMap(Map<String, dynamic> map) {
+    return ReturnedItem(
+      productId: map['productId'] ?? '',
+      productName: map['productName'] ?? '',
+      quantity: (map['quantity'] ?? 0.0).toDouble(),
+      unitPrice: (map['unitPrice'] ?? 0.0).toDouble(),
+      costPrice: (map['costPrice'] ?? 0.0).toDouble(),
+      refundAmount: (map['refundAmount'] ?? 0.0).toDouble(),
+    );
+  }
+}
+
 class Sale {
   final String id;
   final DateTime timestamp;
@@ -66,6 +106,14 @@ class Sale {
   // Split Tender breakdown (e.g. {'CASH': 200, 'CREDIT': 100, 'CARD': 0, 'CASH_TENDERED': 500})
   final Map<String, double>? splitPayments;
 
+  // Returns & Void Audit Trail (backwards-compatible)
+  final String status; // 'COMPLETED' | 'PARTIALLY_RETURNED' | 'VOIDED'
+  final double refundedAmount;
+  final String? voidReason;
+  final DateTime? voidedAt;
+  final String? voidedBy;
+  final List<ReturnedItem> returnedItems;
+
   Sale({
     required this.id, 
     required this.timestamp, 
@@ -79,7 +127,27 @@ class Sale {
     this.userId,
     this.userName,
     this.splitPayments,
+    this.status = 'COMPLETED',
+    this.refundedAmount = 0.0,
+    this.voidReason,
+    this.voidedAt,
+    this.voidedBy,
+    this.returnedItems = const [],
   }) : productIds = productIds ?? items.map((e) => e.productId).toList();
+
+  bool get isVoided => status == 'VOIDED';
+  bool get hasReturns => status == 'PARTIALLY_RETURNED' || refundedAmount > 0;
+  double get netAmount => (totalAmount - refundedAmount).clamp(0.0, double.infinity);
+
+  double returnedQuantityFor(String productId) {
+    double sum = 0.0;
+    for (final item in returnedItems) {
+      if (item.productId == productId) {
+        sum += item.quantity;
+      }
+    }
+    return sum;
+  }
 
   Map<String, dynamic> toMap() {
     return {
@@ -95,6 +163,12 @@ class Sale {
       'userId': userId,
       'userName': userName,
       if (splitPayments != null) 'splitPayments': splitPayments,
+      'status': status,
+      'refundedAmount': refundedAmount,
+      if (voidReason != null) 'voidReason': voidReason,
+      if (voidedAt != null) 'voidedAt': Timestamp.fromDate(voidedAt!),
+      if (voidedBy != null) 'voidedBy': voidedBy,
+      if (returnedItems.isNotEmpty) 'returnedItems': returnedItems.map((x) => x.toMap()).toList(),
     };
   }
 
@@ -104,6 +178,14 @@ class Sale {
       if (val is String) return DateTime.tryParse(val) ?? DateTime.now();
       if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
       return DateTime.now(); // Fallback
+    }
+
+    DateTime? parseOptionalTimestamp(dynamic val) {
+      if (val == null) return null;
+      if (val is Timestamp) return val.toDate();
+      if (val is String) return DateTime.tryParse(val);
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+      return null;
     }
 
     return Sale(
@@ -124,6 +206,16 @@ class Sale {
       userName: map['userName'],
       splitPayments: (map['splitPayments'] as Map<dynamic, dynamic>?)?.map(
         (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
+      ),
+      status: map['status'] ?? 'COMPLETED',
+      refundedAmount: (map['refundedAmount'] ?? 0.0).toDouble(),
+      voidReason: map['voidReason'],
+      voidedAt: parseOptionalTimestamp(map['voidedAt']),
+      voidedBy: map['voidedBy'],
+      returnedItems: List<ReturnedItem>.from(
+        (map['returnedItems'] as List<dynamic>? ?? []).map<ReturnedItem>(
+          (x) => ReturnedItem.fromMap(x as Map<String, dynamic>),
+        ),
       ),
     );
   }
@@ -161,6 +253,12 @@ class Sale {
     String? userId,
     String? userName,
     Map<String, double>? splitPayments,
+    String? status,
+    double? refundedAmount,
+    String? voidReason,
+    DateTime? voidedAt,
+    String? voidedBy,
+    List<ReturnedItem>? returnedItems,
   }) {
     return Sale(
       id: id ?? this.id,
@@ -175,6 +273,12 @@ class Sale {
       userId: userId ?? this.userId,
       userName: userName ?? this.userName,
       splitPayments: splitPayments ?? this.splitPayments,
+      status: status ?? this.status,
+      refundedAmount: refundedAmount ?? this.refundedAmount,
+      voidReason: voidReason ?? this.voidReason,
+      voidedAt: voidedAt ?? this.voidedAt,
+      voidedBy: voidedBy ?? this.voidedBy,
+      returnedItems: returnedItems ?? this.returnedItems,
     );
   }
 }

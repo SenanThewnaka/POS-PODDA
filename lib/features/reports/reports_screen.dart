@@ -449,7 +449,38 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                    size: 20,
                                  ),
                                ),
-                               title: Text("Rs. ${sale.totalAmount}", style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black)),
+                               title: Row(
+                                children: [
+                                  Text(
+                                    "Rs. ${sale.netAmount.toStringAsFixed(2)}",
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      decoration: sale.isVoided ? TextDecoration.lineThrough : null,
+                                      color: sale.isVoided
+                                          ? Colors.redAccent
+                                          : (Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black),
+                                    ),
+                                  ),
+                                  if (sale.isVoided || sale.hasReturns) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: (sale.isVoided ? Colors.redAccent : Colors.amber).withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        sale.isVoided ? "VOIDED" : "RETURNED",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: sale.isVoided ? Colors.redAccent : Colors.amber.shade700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                                subtitle: Text(
                                  "${DateFormat('MMM d, hh:mm a').format(sale.timestamp)}\n${sale.items.length} Items • ${sale.paymentMethod}",
                                  style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark ? Colors.white54 : Colors.black54)

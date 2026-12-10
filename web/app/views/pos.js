@@ -1,0 +1,703 @@
+import { getFirestoreModule } from '../firebase.js';
+import { isServiceItem, calcServiceCapacity } from '../service_utils.js';
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+export async function renderPos(container, { profile, navigate }) {
+  const shopId = profile.shopId || profile.uid;
+  const { db, collection, query, where, getDocs, limit, onSnapshot, doc, writeBatch, increment, Timestamp } = await getFirestoreModule();
+
+  let products = [];
+  let customers = [];
+  let searchText = '';
+  let typeFilter = 'all'; // 'all' | 'unit' | 'weight' | 'service'
+  let payMethod = 'Cash';
+  const cart = new Map(); // cartKey -> { key, product, qty, unitPrice, unitCost, unitLabel, notes, linkedStockUsed }
+
+  container.innerHTML = `
+    <div class="view-enter">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
+        <div>
+          <h1 style="font-family:var(--font-display);font-size:24px;margin:0;">POS Counter</h1>
+          <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">Scan barcode or tap items—supports pieces, kg/L, and services.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="pos-add-srv-btn" class="btn btn-ghost" style="border-color:var(--brand-cerulean);color:var(--brand-cerulean);">+ Add Service</button>
+          <button type="button" id="pos-add-prod-btn" class="btn btn-ghost">+ Add Product</button>
+        </div>
+      </div>
+
+      <div class="pos-layout">
+        <div>
+          <div class="sub-tabs" style="margin-bottom:12px;">
+            <button type="button" class="sub-tab active js-pf" data-pf="all">All</button>
+            <button type="button" class="sub-tab js-pf" data-pf="unit">Products</button>
+            <button type="button" class="sub-tab js-pf" data-pf="weight">Measured</button>
+            <button type="button" class="sub-tab js-pf" data-pf="service">Services</button>
+          </div>
+          <div class="pos-search-row">
+            <input id="pos-search" class="input" type="search" placeholder="Search name or scan barcode (press Enter)..." autocomplete="off">
+          </div>
+          <div id="pos-grid" class="pos-product-grid">
+            <div class="app-card" style="padding:20px;grid-column:1/-1;">
+              <div class="skeleton-pulse" style="width:45%;margin-bottom:10px;"></div>
+              <div class="skeleton-pulse" style="width:75%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="app-card app-card--accent cart-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Current Bill</h2>
+            <button type="button" id="pos-clear-cart" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Clear</button>
+          </div>
+
+          <div id="pos-cart-items" class="cart-items"></div>
+
+          <div class="pay-methods" role="group" aria-label="Payment Method">
+            <button type="button" class="pay-chip active" data-pay="Cash">Cash</button>
+            <button type="button" class="pay-chip" data-pay="Card">Card</button>
+            <button type="button" class="pay-chip" data-pay="Credit">Credit</button>
+          </div>
+
+          <div id="pos-credit-cust-wrap" class="field" style="display:none;">
+            <label for="pos-credit-cust">Select Credit Customer (Naya Potha)</label>
+            <select id="pos-credit-cust" class="input"><option value="">Loading customers...</option></select>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+            <div class="field" style="margin:0;">
+              <label for="pos-discount">Discount (LKR)</label>
+              <input id="pos-discount" class="input" type="number" min="0" step="1" value="0">
+            </div>
+            <div class="field" style="margin:0;">
+              <label for="pos-tendered">Cash Received</label>
+              <input id="pos-tendered" class="input" type="number" min="0" step="1" placeholder="0">
+            </div>
+          </div>
+
+          <div style="border-top:1px dashed var(--border-medium);padding-top:12px;margin-bottom:14px;display:grid;gap:6px;font-size:13.5px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span style="color:var(--text-muted);">Net Total</span>
+              <strong id="pos-net-total" style="font-family:var(--font-display);font-size:20px;color:var(--brand-cerulean);">LKR 0</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;">
+              <span style="color:var(--text-muted);">Change</span>
+              <strong id="pos-change" style="font-family:var(--font-mono);">LKR 0</strong>
+            </div>
+          </div>
+
+          <div id="pos-checkout-msg"></div>
+          <button type="button" id="pos-complete-btn" class="btn btn-primary" style="width:100%;padding:14px;" disabled>Complete Sale &amp; Receipt</button>
+        </aside>
+      </div>
+    </div>
+    <div id="pos-modal-host"></div>
+  `;
+
+  container.querySelector('#pos-add-srv-btn').addEventListener('click', () => navigate('services', { openAction: 'service' }));
+  container.querySelector('#pos-add-prod-btn').addEventListener('click', () => navigate('inventory', { openAction: 'product' }));
+
+  const gridEl = container.querySelector('#pos-grid');
+  const cartEl = container.querySelector('#pos-cart-items');
+  const netEl = container.querySelector('#pos-net-total');
+  const changeEl = container.querySelector('#pos-change');
+  const completeBtn = container.querySelector('#pos-complete-btn');
+  const discountIn = container.querySelector('#pos-discount');
+  const tenderedIn = container.querySelector('#pos-tendered');
+  const searchIn = container.querySelector('#pos-search');
+  const msgEl = container.querySelector('#pos-checkout-msg');
+  const modalHost = container.querySelector('#pos-modal-host');
+
+  function addStandardItem(product, qty = 1, custom = null) {
+    const isSrv = isServiceItem(product);
+    const unitLabel = custom?.unitLabel || (isSrv ? 'service' : (product.baseUnit || (product.stockType === 'weight' ? 'kg' : 'pcs')));
+    const unitPrice = custom?.unitPrice ?? Number(product.sellingPrice || 0);
+    const unitCost = custom?.unitCost ?? Number(product.costPrice || 0);
+    const notes = custom?.notes || '';
+    const linkedStockUsed = custom?.linkedStockUsed || [];
+
+    const key = (isSrv && (product.isVariablePrice || linkedStockUsed.length > 0))
+      ? `${product.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      : product.id;
+
+    const existing = cart.get(key);
+    if (existing) {
+      existing.qty = Number((existing.qty + qty).toFixed(3));
+    } else {
+      cart.set(key, { key, product, qty, unitPrice, unitCost, unitLabel, notes, linkedStockUsed });
+    }
+    if (window.posPlayBeep) window.posPlayBeep(true);
+    renderCart();
+  }
+
+  function openMeasuredModal(product) {
+    const unit = product.baseUnit || 'kg';
+    const rate = Number(product.sellingPrice || 0);
+    let mode = 'weight'; // 'weight' | 'rupees'
+
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter" style="max-width:440px;">
+          <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 4px;">${esc(product.name)}</h2>
+          <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Rate: <strong>LKR ${rate.toLocaleString('en-US')} / ${esc(unit)}</strong> · Stock: ${Number(product.currentStock || 0)} ${esc(unit)}</p>
+
+          <div class="sub-tabs" style="width:100%;display:grid;grid-template-columns:1fr 1fr;margin-bottom:14px;">
+            <button type="button" class="sub-tab active js-wm" data-m="weight">By Weight (${esc(unit)})</button>
+            <button type="button" class="sub-tab js-wm" data-m="rupees">By Rupees (LKR)</button>
+          </div>
+
+          <div id="wm-weight-box">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
+              <button type="button" class="pay-chip js-wq" data-q="0.1">${unit === 'L' ? '100ml' : '100g'}</button>
+              <button type="button" class="pay-chip js-wq" data-q="0.25">${unit === 'L' ? '250ml' : '250g'}</button>
+              <button type="button" class="pay-chip js-wq" data-q="0.5">${unit === 'L' ? '500ml' : '500g'}</button>
+              <button type="button" class="pay-chip js-wq" data-q="1">1 ${esc(unit)}</button>
+              <button type="button" class="pay-chip js-wq" data-q="2">2 ${esc(unit)}</button>
+              <button type="button" class="pay-chip js-wq" data-q="5">5 ${esc(unit)}</button>
+            </div>
+            <div class="field">
+              <label for="wm-qty-in">Exact Quantity (${esc(unit)})</label>
+              <input id="wm-qty-in" class="input" type="number" min="0.001" step="0.001" value="1">
+            </div>
+          </div>
+
+          <div id="wm-rupees-box" style="display:none;">
+            <div class="field">
+              <label for="wm-rs-in">Customer Asked For (LKR)</label>
+              <input id="wm-rs-in" class="input" type="number" min="1" step="1" value="${Math.max(100, Math.round(rate))}">
+            </div>
+          </div>
+
+          <div id="wm-preview" style="padding:12px;border-radius:12px;background:var(--bg-deep);font-family:var(--font-mono);font-size:13px;margin-bottom:16px;display:flex;justify-content:space-between;"></div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <button type="button" id="wm-cancel" class="btn btn-ghost">Cancel</button>
+            <button type="button" id="wm-add" class="btn btn-primary">Add to Bill</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const qtyIn = modalHost.querySelector('#wm-qty-in');
+    const rsIn = modalHost.querySelector('#wm-rs-in');
+    const prevEl = modalHost.querySelector('#wm-preview');
+
+    function getValues() {
+      if (mode === 'weight') {
+        const q = Math.max(0.001, Number(qtyIn.value || 0));
+        return { qty: Number(q.toFixed(3)), total: Math.round(q * rate * 100) / 100 };
+      }
+      const rs = Math.max(1, Number(rsIn.value || 0));
+      const q = rate > 0 ? Number((rs / rate).toFixed(3)) : 0;
+      return { qty: q, total: rs };
+    }
+
+    function updatePreview() {
+      const { qty, total } = getValues();
+      prevEl.innerHTML = `<span>${qty} ${esc(unit)}</span><strong style="color:var(--brand-cerulean);">LKR ${total.toLocaleString('en-US')}</strong>`;
+    }
+
+    modalHost.querySelectorAll('.js-wm').forEach((b) => {
+      b.addEventListener('click', () => {
+        modalHost.querySelectorAll('.js-wm').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        mode = b.dataset.m;
+        modalHost.querySelector('#wm-weight-box').style.display = mode === 'weight' ? 'block' : 'none';
+        modalHost.querySelector('#wm-rupees-box').style.display = mode === 'rupees' ? 'block' : 'none';
+        updatePreview();
+      });
+    });
+
+    modalHost.querySelectorAll('.js-wq').forEach((b) => {
+      b.addEventListener('click', () => {
+        qtyIn.value = b.dataset.q;
+        updatePreview();
+      });
+    });
+
+    qtyIn.addEventListener('input', updatePreview);
+    rsIn.addEventListener('input', updatePreview);
+    updatePreview();
+
+    modalHost.querySelector('#wm-cancel').addEventListener('click', () => { modalHost.innerHTML = ''; });
+    modalHost.querySelector('#wm-add').addEventListener('click', () => {
+      const { qty, total } = getValues();
+      if (qty <= 0) return;
+      const effUnitPrice = Number((total / qty).toFixed(4));
+      addStandardItem(product, qty, { unitPrice: effUnitPrice, unitLabel: unit });
+      modalHost.innerHTML = '';
+    });
+  }
+
+  function openServiceModal(product) {
+    const baseCost = Number(product.costPrice || 0);
+    const linked = (product.linkedStock || []).map((l) => {
+      const liveProd = products.find((p) => p.id === l.productId);
+      return {
+        productId: l.productId,
+        productName: liveProd?.name || l.productName,
+        quantity: Number(l.quantity || 1),
+        unit: liveProd?.baseUnit || l.unit || 'pcs',
+        avail: Number(liveProd?.currentStock ?? 0),
+        unitCost: Number(liveProd?.costPrice ?? 0)
+      };
+    });
+
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter" style="max-width:480px;">
+          <span class="pill-badge" style="margin-bottom:6px;">SERVICE CHECKOUT</span>
+          <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 12px;">${esc(product.name)}</h2>
+          <form id="sc-form">
+            <div style="display:grid;grid-template-columns:1.3fr 0.7fr;gap:10px;">
+              <div class="field">
+                <label for="sc-price">Service Price (LKR)</label>
+                <input id="sc-price" class="input" type="number" min="1" step="0.01" required value="${product.sellingPrice > 0 ? product.sellingPrice : ''}" placeholder="Enter price">
+              </div>
+              <div class="field">
+                <label for="sc-qty">Qty</label>
+                <input id="sc-qty" class="input" type="number" min="1" step="1" required value="1">
+              </div>
+            </div>
+            <div class="field">
+              <label for="sc-note">Service Note (Optional)</label>
+              <input id="sc-note" class="input" type="text" placeholder="e.g. Long hair dye / A4 double-sided">
+            </div>
+
+            ${linked.length > 0 ? `
+              <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);margin:6px 0 8px;">LINKED STOCK USED (PER 1 SERVICE)</div>
+              <div id="sc-links" style="display:grid;gap:8px;max-height:170px;overflow-y:auto;margin-bottom:12px;">
+                ${linked.map((l, idx) => {
+                  const low = l.avail < l.quantity;
+                  return `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-deep);">
+                      <div style="min-width:0;">
+                        <div style="font-weight:700;font-size:13px;">${esc(l.productName)}</div>
+                        <div style="font-family:var(--font-mono);font-size:11px;color:${low ? 'var(--accent-red)' : 'var(--text-muted)'};">
+                          ${low ? `Low/0 stock (avail: ${l.avail} ${esc(l.unit)})` : `Avail: ${l.avail} ${esc(l.unit)}`}
+                        </div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:6px;">
+                        <input class="input js-sc-lq" data-i="${idx}" type="number" min="0" step="0.001" value="${l.quantity}" style="width:84px;padding:6px 8px;">
+                        <span style="font-size:12px;color:var(--text-muted);">${esc(l.unit)}</span>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+
+            <div id="sc-cap-banner" style="padding:8px 12px;border-radius:10px;background:var(--bg-deep);font-family:var(--font-mono);font-size:11.5px;margin-bottom:8px;"></div>
+            <div id="sc-cogs" style="padding:10px 12px;border-radius:12px;background:var(--bg-deep);font-family:var(--font-mono);font-size:12px;margin-bottom:14px;display:flex;justify-content:space-between;"></div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <button type="button" id="sc-cancel" class="btn btn-ghost">Cancel</button>
+              <button type="submit" class="btn btn-primary">Add Service to Bill</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    function calcCogsPerUnit() {
+      const stockCost = linked.reduce((s, l) => s + (Number(l.quantity || 0) * l.unitCost), 0);
+      return Number((baseCost + stockCost).toFixed(2));
+    }
+
+    function updateCogs() {
+      const el = modalHost.querySelector('#sc-cogs');
+      if (el) el.innerHTML = `<span>Auto COGS (Stock + Labor):</span><strong>LKR ${calcCogsPerUnit().toLocaleString('en-US')} / unit</strong>`;
+      const capEl = modalHost.querySelector('#sc-cap-banner');
+      if (capEl) {
+        const cap = calcServiceCapacity({ linkedStock: linked }, products);
+        if (cap.unlimited) {
+          capEl.textContent = 'No stock required for this service.';
+          capEl.style.color = 'var(--text-muted)';
+        } else {
+          capEl.textContent = `Available with current stock: ${cap.count} services (limited by ${cap.limitingItem})`;
+          capEl.style.color = cap.count <= 5 ? 'var(--accent-red)' : 'var(--accent-emerald)';
+        }
+      }
+    }
+
+    modalHost.querySelectorAll('.js-sc-lq').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        linked[Number(inp.dataset.i)].quantity = Math.max(0, Number(inp.value || 0));
+        updateCogs();
+      });
+    });
+    updateCogs();
+
+    modalHost.querySelector('#sc-cancel').addEventListener('click', () => { modalHost.innerHTML = ''; });
+    modalHost.querySelector('#sc-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const price = Number(modalHost.querySelector('#sc-price').value || 0);
+      const qty = Math.max(1, Number(modalHost.querySelector('#sc-qty').value || 1));
+      const notes = modalHost.querySelector('#sc-note').value.trim();
+      const cogs = calcCogsPerUnit();
+
+      addStandardItem(product, qty, {
+        unitPrice: price,
+        unitCost: cogs,
+        unitLabel: 'service',
+        notes,
+        linkedStockUsed: linked.filter((l) => l.quantity > 0).map((l) => ({
+          productId: l.productId,
+          productName: l.productName,
+          quantity: l.quantity
+        }))
+      });
+      modalHost.innerHTML = '';
+    });
+  }
+
+  function handleTileTap(product) {
+    if (isServiceItem(product)) {
+      if (product.isVariablePrice || (product.linkedStock || []).length > 0 || Number(product.sellingPrice || 0) <= 0) {
+        openServiceModal(product);
+      } else {
+        addStandardItem(product, 1);
+      }
+      return;
+    }
+    if (product.stockType === 'weight') {
+      openMeasuredModal(product);
+      return;
+    }
+    addStandardItem(product, 1);
+  }
+
+  function renderProducts() {
+    const q = searchText.trim().toLowerCase();
+    const list = products.filter((p) => {
+      const isSrv = isServiceItem(p);
+      if (typeFilter === 'service' && !isSrv) return false;
+      if (typeFilter === 'unit' && (isSrv || p.stockType === 'weight')) return false;
+      if (typeFilter === 'weight' && (isSrv || p.stockType !== 'weight')) return false;
+      if (!q) return true;
+      return (p.name || '').toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q);
+    });
+
+    if (products.length === 0) {
+      gridEl.innerHTML = `
+        <div class="app-card" style="grid-column:1/-1;padding:34px;text-align:center;">
+          <img src="assets/3d/barcode-box.png" alt="Empty Catalog" style="width:84px;height:84px;object-fit:contain;margin-bottom:10px;">
+          <h3 style="font-family:var(--font-display);margin:0 0 6px;">No Products or Services Yet</h3>
+          <p style="margin:0 0 16px;font-size:13.5px;color:var(--text-muted);">Add products, measured goods, or services to start billing.</p>
+          <button type="button" id="empty-go-inv" class="btn btn-primary">Go to Inventory &amp; Services</button>
+        </div>
+      `;
+      gridEl.querySelector('#empty-go-inv').addEventListener('click', () => navigate('inventory'));
+      return;
+    }
+
+    if (list.length === 0) {
+      gridEl.innerHTML = '<div class="app-card" style="grid-column:1/-1;padding:24px;text-align:center;color:var(--text-muted);">No matching items found.</div>';
+      return;
+    }
+
+    gridEl.innerHTML = list.slice(0, 60).map((p) => {
+      const isSrv = isServiceItem(p);
+      const cap = isSrv ? calcServiceCapacity(p, products) : null;
+      const unit = p.baseUnit || (p.stockType === 'weight' ? 'kg' : 'pcs');
+      const low = !isSrv && (p.currentStock ?? 0) <= (p.lowStockThreshold ?? 5);
+
+      return `
+        <button type="button" class="app-card app-card--interactive pos-tile" data-id="${esc(p.id)}" style="text-align:left;">
+          <div>
+            <div class="pos-tile-name">${esc(p.name)}</div>
+            <div class="pos-tile-sku">${isSrv ? (p.isVariablePrice ? 'VARIABLE SERVICE' : 'FIXED SERVICE') : esc(p.barcode || 'NO BARCODE')}</div>
+          </div>
+          <div class="pos-tile-foot">
+            <span class="pos-tile-price">
+              ${isSrv && p.isVariablePrice ? 'Set Price' : `LKR ${Number(p.sellingPrice || 0).toLocaleString('en-US')}${!isSrv && p.stockType === 'weight' ? '/' + esc(unit) : ''}`}
+            </span>
+            ${isSrv
+              ? (cap && !cap.unlimited
+                  ? `<span class="stock-badge ${cap.count <= 5 ? 'low' : ''}">${cap.count} avail</span>`
+                  : '<span class="stock-badge">SRV</span>')
+              : `<span class="stock-badge ${low ? 'low' : ''}">${Number(p.currentStock || 0)} ${p.stockType === 'weight' ? esc(unit) : ''}</span>`}
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    gridEl.querySelectorAll('.pos-tile').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        const prod = products.find((x) => x.id === tile.dataset.id);
+        if (prod) handleTileTap(prod);
+      });
+    });
+  }
+
+  function calcTotals() {
+    let sub = 0;
+    cart.forEach((item) => { sub += Number(item.unitPrice || 0) * item.qty; });
+    sub = Math.round(sub * 100) / 100;
+    const disc = Math.max(0, Number(discountIn.value || 0));
+    const net = Math.max(0, Math.round((sub - disc) * 100) / 100);
+    const tendered = Math.max(0, Number(tenderedIn.value || 0));
+    const change = tendered > 0 ? Math.max(0, Math.round((tendered - net) * 100) / 100) : 0;
+    return { sub, disc, net, tendered, change };
+  }
+
+  function renderCart() {
+    if (cart.size === 0) {
+      cartEl.innerHTML = '<div style="padding:26px 12px;text-align:center;color:var(--text-muted);font-size:13px;">Tap products, measured goods, or services to add to bill.</div>';
+      completeBtn.disabled = true;
+    } else {
+      cartEl.innerHTML = Array.from(cart.values()).map((item) => {
+        const lineTotal = Math.round(item.unitPrice * item.qty * 100) / 100;
+        const stepLabel = item.product.stockType === 'weight' ? `${item.qty} ${esc(item.unitLabel)}` : `${item.qty}`;
+        return `
+          <div class="cart-row">
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(item.product.name)}</div>
+              ${item.notes ? `<div style="font-size:11px;color:var(--text-muted);">${esc(item.notes)}</div>` : ''}
+              <div style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);">LKR ${lineTotal.toLocaleString('en-US')}</div>
+            </div>
+            <div class="qty-controls">
+              <button type="button" class="qty-btn" data-act="dec" data-k="${esc(item.key)}">-</button>
+              <span style="font-family:var(--font-mono);font-weight:700;min-width:24px;text-align:center;font-size:12px;">${stepLabel}</span>
+              <button type="button" class="qty-btn" data-act="inc" data-k="${esc(item.key)}">+</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      cartEl.querySelectorAll('.qty-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = cart.get(btn.dataset.k);
+          if (!item) return;
+          const step = item.product.stockType === 'weight' ? 0.25 : 1;
+          if (btn.dataset.act === 'inc') item.qty = Number((item.qty + step).toFixed(3));
+          else if (item.qty > step) item.qty = Number((item.qty - step).toFixed(3));
+          else cart.delete(btn.dataset.k);
+          renderCart();
+        });
+      });
+      completeBtn.disabled = false;
+    }
+
+    const { net, change } = calcTotals();
+    netEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
+    changeEl.textContent = `LKR ${change.toLocaleString('en-US')}`;
+  }
+
+  container.querySelectorAll('.js-pf').forEach((b) => {
+    b.addEventListener('click', () => {
+      container.querySelectorAll('.js-pf').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      typeFilter = b.dataset.pf;
+      renderProducts();
+    });
+  });
+
+  searchIn.addEventListener('input', () => { searchText = searchIn.value; renderProducts(); });
+
+  searchIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = searchIn.value.trim().toLowerCase();
+      if (!q) return;
+      const exact = products.find((p) => (p.barcode || '').toLowerCase() === q) ||
+                    products.find((p) => (p.name || '').toLowerCase() === q);
+      if (exact) {
+        handleTileTap(exact);
+        searchIn.value = '';
+        searchText = '';
+        renderProducts();
+      } else if (window.posPlayBeep) {
+        window.posPlayBeep(false);
+      }
+    }
+  });
+
+  const creditWrap = container.querySelector('#pos-credit-cust-wrap');
+  const creditSel = container.querySelector('#pos-credit-cust');
+
+  container.querySelectorAll('.pay-chip').forEach((chip) => {
+    chip.addEventListener('click', async () => {
+      container.querySelectorAll('.pay-chip').forEach((c) => c.classList.remove('active'));
+      chip.classList.add('active');
+      payMethod = chip.dataset.pay;
+      if (payMethod === 'Credit') {
+        creditWrap.style.display = 'flex';
+        if (customers.length === 0) {
+          const cSnap = await getDocs(collection(db, 'users', shopId, 'customers'));
+          customers = cSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        }
+        creditSel.innerHTML = customers.length === 0
+          ? '<option value="">No customers yet (add in Naya Potha)</option>'
+          : '<option value="">Choose customer...</option>' + customers.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.mobile || '')})</option>`).join('');
+      } else {
+        creditWrap.style.display = 'none';
+      }
+    });
+  });
+
+  discountIn.addEventListener('input', renderCart);
+  tenderedIn.addEventListener('input', renderCart);
+  container.querySelector('#pos-clear-cart').addEventListener('click', () => {
+    cart.clear();
+    discountIn.value = '0';
+    tenderedIn.value = '';
+    msgEl.innerHTML = '';
+    renderCart();
+  });
+
+  function showReceiptModal(sale) {
+    const itemsHtml = sale.items.map((it) => `
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <span>${esc(it.name)} x${it.quantity}${it.unit === 'kg' || it.unit === 'L' ? it.unit : ''}</span>
+        <span>${Number(it.total).toLocaleString('en-US')}</span>
+      </div>
+    `).join('');
+
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card modal-card view-enter">
+          <div id="thermal-print-area" class="thermal-paper">
+            <div style="text-align:center;font-weight:700;font-size:14px;">${esc(profile.shopName || 'POS Podda')}</div>
+            ${profile.shopAddress ? `<div style="text-align:center;font-size:11px;">${esc(profile.shopAddress)}</div>` : ''}
+            ${profile.shopMobile ? `<div style="text-align:center;font-size:11px;">Tel: ${esc(profile.shopMobile)}</div>` : ''}
+            <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
+            <div>Bill: ${esc(sale.invoiceNumber)} · ${esc(sale.paymentMethod)}</div>
+            <div>Date: ${new Date().toLocaleString()}</div>
+            <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
+            ${itemsHtml}
+            <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
+            <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;">
+              <span>TOTAL</span><span>LKR ${sale.totalAmount.toLocaleString('en-US')}</span>
+            </div>
+            ${sale.discount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-${sale.discount.toLocaleString('en-US')}</span></div>` : ''}
+            <div style="text-align:center;margin-top:10px;font-size:11px;">${esc(profile.invoiceFooterMessage || 'Thank you! Come again.')}</div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;">
+            <button type="button" id="rec-print-btn" class="btn btn-primary">Print Receipt</button>
+            <button type="button" id="rec-close-btn" class="btn btn-ghost">Done</button>
+          </div>
+        </div>
+      </div>
+    `;
+    modalHost.querySelector('#rec-print-btn').addEventListener('click', () => window.print());
+    modalHost.querySelector('#rec-close-btn').addEventListener('click', () => { modalHost.innerHTML = ''; });
+  }
+
+  completeBtn.addEventListener('click', async () => {
+    if (cart.size === 0) return;
+    msgEl.innerHTML = '';
+    completeBtn.disabled = true;
+    completeBtn.textContent = 'Saving Sale...';
+
+    try {
+      const { sub, disc, net, tendered, change } = calcTotals();
+      const customerId = payMethod === 'Credit' ? creditSel.value : '';
+      if (payMethod === 'Credit' && !customerId) {
+        throw new Error('Please select a customer for Credit (Naya Potha) sales.');
+      }
+
+      const items = Array.from(cart.values()).map((it) => ({
+        productId: it.product.id,
+        name: it.product.name,
+        price: it.unitPrice,
+        costPrice: it.unitCost,
+        quantity: it.qty,
+        unit: it.unitLabel,
+        notes: it.notes || null,
+        linkedStockUsed: it.linkedStockUsed || [],
+        total: Math.round(it.unitPrice * it.qty * 100) / 100
+      }));
+
+      const invoiceNumber = 'INV-' + Date.now().toString().slice(-6);
+      const batch = writeBatch(db);
+      const saleRef = doc(collection(db, 'shops', shopId, 'sales'));
+      const saleData = {
+        id: saleRef.id,
+        invoiceNumber,
+        shopId,
+        cashierId: profile.uid,
+        cashierName: profile.name || 'Owner',
+        customerId: customerId || null,
+        items,
+        subtotal: sub,
+        discount: disc,
+        totalAmount: net,
+        paymentMethod: payMethod,
+        amountTendered: tendered || net,
+        changeAmount: change,
+        status: 'completed',
+        createdAt: Timestamp.now()
+      };
+      batch.set(saleRef, saleData);
+
+      if (customerId) {
+        batch.update(doc(db, 'users', shopId, 'customers', customerId), {
+          currentBalance: increment(net)
+        });
+      }
+
+      const openShiftSnap = await getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1)));
+      if (openShiftSnap.docs.length > 0) {
+        const shiftRef = openShiftSnap.docs[0].ref;
+        const field = payMethod === 'Card' ? 'cardSales' : (payMethod === 'Credit' ? 'creditSales' : 'cashSales');
+        batch.update(shiftRef, {
+          [field]: increment(net),
+          totalSales: increment(net),
+          transactionCount: increment(1)
+        });
+      }
+
+      // Aggregate all stock deductions per productId so direct sales + service consumables never collide
+      const deductions = new Map();
+      cart.forEach((it) => {
+        if (!isServiceItem(it.product)) {
+          deductions.set(it.product.id, (deductions.get(it.product.id) || 0) + it.qty);
+        }
+        (it.linkedStockUsed || []).forEach((l) => {
+          const usedQty = Number(l.quantity || 0) * it.qty;
+          if (usedQty > 0) {
+            deductions.set(l.productId, (deductions.get(l.productId) || 0) + usedQty);
+          }
+        });
+      });
+
+      deductions.forEach((deductQty, pid) => {
+        const prod = products.find((p) => p.id === pid);
+        if (prod) {
+          const nextStock = Math.max(0, Number((Number(prod.currentStock || 0) - deductQty).toFixed(3)));
+          batch.update(doc(db, 'users', shopId, 'products', pid), { currentStock: nextStock });
+        }
+      });
+
+      await batch.commit();
+      if (window.showAppToast) window.showAppToast(`Sale ${invoiceNumber} saved!`);
+      cart.clear();
+      discountIn.value = '0';
+      tenderedIn.value = '';
+      renderCart();
+      showReceiptModal(saleData);
+    } catch (err) {
+      msgEl.innerHTML = '<div class="alert-err"></div>';
+      msgEl.firstElementChild.textContent = err?.message || 'Could not complete sale.';
+    } finally {
+      completeBtn.textContent = 'Complete Sale & Receipt';
+      completeBtn.disabled = cart.size === 0;
+    }
+  });
+
+  renderCart();
+
+  const q = query(collection(db, 'users', shopId, 'products'), where('isActive', '==', true));
+  const unsub = onSnapshot(q, (snap) => {
+    products = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderProducts();
+  }, (err) => {
+    gridEl.innerHTML = `<div class="alert-err" style="grid-column:1/-1;">${esc(err.message || 'Error loading products')}</div>`;
+  });
+
+  return () => unsub();
+}

@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-
-// Provider for the current ThemeMode (light, dark, system)
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ThemeNotifier extends StateNotifier<ThemeMode> {
@@ -13,17 +11,25 @@ class ThemeNotifier extends StateNotifier<ThemeMode> {
   Future<void> _loadTheme() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString('themeMode');
-    if (saved == 'light') state = ThemeMode.light;
-    else if (saved == 'dark') state = ThemeMode.dark;
-    else state = ThemeMode.system;
+    if (saved == 'light') {
+      state = ThemeMode.light;
+    } else if (saved == 'dark') {
+      state = ThemeMode.dark;
+    } else {
+      state = ThemeMode.system;
+    }
   }
 
   Future<void> setTheme(ThemeMode mode) async {
     state = mode;
     final prefs = await SharedPreferences.getInstance();
-    if (mode == ThemeMode.light) prefs.setString('themeMode', 'light');
-    else if (mode == ThemeMode.dark) prefs.setString('themeMode', 'dark');
-    else prefs.setString('themeMode', 'system');
+    if (mode == ThemeMode.light) {
+      prefs.setString('themeMode', 'light');
+    } else if (mode == ThemeMode.dark) {
+      prefs.setString('themeMode', 'dark');
+    } else {
+      prefs.setString('themeMode', 'system');
+    }
   }
 }
 
@@ -32,219 +38,248 @@ final themeModeProvider = StateNotifierProvider<ThemeNotifier, ThemeMode>((ref) 
 });
 
 class AppTheme {
-  // --- LIGHT THEME (Warm Ceramic & Soft Clay Neumorphism) ---
+  static TextTheme _buildTextTheme(TextTheme base, Color bodyColor, Color displayColor) {
+    final jakarta = GoogleFonts.plusJakartaSansTextTheme(base).apply(
+      bodyColor: bodyColor,
+      displayColor: displayColor,
+    );
+    return jakarta.copyWith(
+      headlineLarge: GoogleFonts.sora(textStyle: jakarta.headlineLarge, fontWeight: FontWeight.w700, color: displayColor),
+      headlineMedium: GoogleFonts.sora(textStyle: jakarta.headlineMedium, fontWeight: FontWeight.w700, color: displayColor),
+      headlineSmall: GoogleFonts.sora(textStyle: jakarta.headlineSmall, fontWeight: FontWeight.w700, color: displayColor),
+      titleLarge: GoogleFonts.sora(textStyle: jakarta.titleLarge, fontWeight: FontWeight.w700, color: displayColor),
+      titleMedium: GoogleFonts.sora(textStyle: jakarta.titleMedium, fontWeight: FontWeight.w700, color: displayColor),
+    );
+  }
+
+  // --- LIGHT THEME (Synthora Slate-Cerulean) ---
   static final lightTheme = ThemeData(
     useMaterial3: true,
     brightness: Brightness.light,
     colorScheme: const ColorScheme.light(
-      surface: Color(0xFFE8ECEF), // Warm Ceramic Clay base
-      primary: Color(0xFF4F46E5), // Indigo 600
+      surface: Color(0xFFFFFFFF),
+      primary: Color(0xFF2C6B8A),
       onPrimary: Colors.white,
-      secondary: Color(0xFF059669), // Emerald 600
+      secondary: Color(0xFF047857),
       onSecondary: Colors.white,
-      tertiary: Color(0xFF0284C7), // Sky 600
-      error: Color(0xFFDC2626),
-      onSurface: Color(0xFF1E293B),
+      tertiary: Color(0xFF286F78),
+      error: Color(0xFFB91C1C),
+      onSurface: Color(0xFF0F1B24),
     ),
-    scaffoldBackgroundColor: const Color(0xFFE8ECEF), // Warm Ceramic base
-    appBarTheme: const AppBarTheme(
+    scaffoldBackgroundColor: const Color(0xFFF7FAFC),
+    appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       centerTitle: true,
       elevation: 0,
-      titleTextStyle: TextStyle(
-        color: Color(0xFF1E293B),
+      titleTextStyle: GoogleFonts.sora(
+        color: const Color(0xFF0F1B24),
         fontSize: 20,
-        fontWeight: FontWeight.bold,
+        fontWeight: FontWeight.w700,
       ),
-      iconTheme: IconThemeData(color: Color(0xFF1E293B)),
+      iconTheme: const IconThemeData(color: Color(0xFF0F1B24)),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Colors.white, width: 1),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: const Color(0xFF0F1B24).withValues(alpha: 0.10), width: 1),
       ),
-      color: const Color(0xFFE8ECEF),
+      color: const Color(0xFFFFFFFF),
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
     ),
-    textTheme: GoogleFonts.plusJakartaSansTextTheme().apply(
-      bodyColor: const Color(0xFF1E293B),
-      displayColor: const Color(0xFF0F172A),
+    tabBarTheme: TabBarThemeData(
+      indicator: BoxDecoration(
+        color: const Color(0xFF2C6B8A),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      indicatorSize: TabBarIndicatorSize.tab,
+      labelColor: Colors.white,
+      unselectedLabelColor: const Color(0xFF4A6173),
+      labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+      unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+      dividerColor: Colors.transparent,
+    ),
+    textTheme: _buildTextTheme(
+      ThemeData.light().textTheme,
+      const Color(0xFF334756),
+      const Color(0xFF0F1B24),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFFDFE4EA), // Sunken concave clay
+      fillColor: const Color(0xFFF2F7FA),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1),
+        borderSide: BorderSide(color: const Color(0xFF2C6B8A).withValues(alpha: 0.18), width: 1),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1),
+        borderSide: BorderSide(color: const Color(0xFF2C6B8A).withValues(alpha: 0.18), width: 1),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 2),
+        borderSide: const BorderSide(color: Color(0xFF2C6B8A), width: 2),
       ),
       contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         minimumSize: const Size(64, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        backgroundColor: const Color(0xFF4F46E5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        backgroundColor: const Color(0xFF2C6B8A),
         foregroundColor: Colors.white,
-        elevation: 2,
-        shadowColor: const Color(0xFFA3B1C2).withValues(alpha: 0.5),
+        elevation: 3,
+        shadowColor: const Color(0xFF2C6B8A).withValues(alpha: 0.35),
         textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
       ),
     ),
   );
 
-  // --- DARK THEME (Deep Charcoal Clay Neumorphism) ---
+  // --- DARK THEME (Synthora Deep Slate & Seafoam) ---
   static final darkTheme = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: const ColorScheme.dark(
-      surface: Color(0xFF1E222B), // Deep Charcoal Clay base
-      primary: Color(0xFF6366F1), // Electric Indigo
-      onPrimary: Colors.white,
-      secondary: Color(0xFF10B981), // Emerald
-      onSecondary: Colors.white,
-      tertiary: Color(0xFF38BDF8), // Sky
-      error: Color(0xFFEF4444),
-      onSurface: Color(0xFFF1F5F9),
+      surface: Color(0xFF162635),
+      primary: Color(0xFF7EBABA),
+      onPrimary: Color(0xFF0D1720),
+      secondary: Color(0xFF10B981),
+      onSecondary: Color(0xFF0D1720),
+      tertiary: Color(0xFF96C6DE),
+      error: Color(0xFFF87171),
+      onSurface: Color(0xFFEBF4F7),
     ),
-    scaffoldBackgroundColor: const Color(0xFF1E222B), // Deep Charcoal base
-    appBarTheme: const AppBarTheme(
+    scaffoldBackgroundColor: const Color(0xFF0D1720),
+    appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(
-        color: Color(0xFFF1F5F9),
+      titleTextStyle: GoogleFonts.sora(
+        color: const Color(0xFFEBF4F7),
         fontSize: 20,
-        fontWeight: FontWeight.bold,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
       ),
-      iconTheme: IconThemeData(color: Color(0xFFF1F5F9)),
+      iconTheme: const IconThemeData(color: Color(0xFFEBF4F7)),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.05), width: 1),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: const Color(0xFF96C6DE).withValues(alpha: 0.14), width: 1),
       ),
-      color: const Color(0xFF1E222B),
+      color: const Color(0xFF162635),
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
     ),
-    textTheme: GoogleFonts.plusJakartaSansTextTheme(ThemeData.dark().textTheme).apply(
-      bodyColor: const Color(0xFFE2E8F0),
-      displayColor: const Color(0xFFF8FAFC),
-    ).copyWith(
-      bodyMedium: GoogleFonts.plusJakartaSans(color: const Color(0xFFE2E8F0), fontSize: 14),
-      titleMedium: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-      headlineSmall: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 22),
+    tabBarTheme: TabBarThemeData(
+      indicator: BoxDecoration(
+        color: const Color(0xFF7EBABA),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      indicatorSize: TabBarIndicatorSize.tab,
+      labelColor: const Color(0xFF0D1720),
+      unselectedLabelColor: const Color(0xFF8FA9BC),
+      labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+      unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+      dividerColor: Colors.transparent,
+    ),
+    textTheme: _buildTextTheme(
+      ThemeData.dark().textTheme,
+      const Color(0xFFB4CAD8),
+      const Color(0xFFEBF4F7),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFF161920), // Sunken dark clay
-      hintStyle: const TextStyle(color: Color(0xFF64748B)),
-      labelStyle: const TextStyle(color: Color(0xFF94A3B8)),
+      fillColor: const Color(0xFF0F1B26),
+      hintStyle: const TextStyle(color: Color(0xFF7590A3)),
+      labelStyle: const TextStyle(color: Color(0xFF8FA9BC)),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFF282E3A), width: 1),
+        borderSide: BorderSide(color: const Color(0xFF96C6DE).withValues(alpha: 0.16), width: 1),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFF282E3A), width: 1),
+        borderSide: BorderSide(color: const Color(0xFF96C6DE).withValues(alpha: 0.16), width: 1),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFF6366F1), width: 2),
+        borderSide: const BorderSide(color: Color(0xFF7EBABA), width: 2),
       ),
       contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         minimumSize: const Size(64, 50),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        backgroundColor: const Color(0xFF6366F1),
-        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        backgroundColor: const Color(0xFF7EBABA),
+        foregroundColor: const Color(0xFF0D1720),
         elevation: 3,
-        shadowColor: Colors.black.withValues(alpha: 0.6),
+        shadowColor: Colors.black.withValues(alpha: 0.55),
         textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
       ),
     ),
-    iconTheme: const IconThemeData(color: Color(0xFF94A3B8)),
-    dividerTheme: const DividerThemeData(color: Color(0xFF282E3A), thickness: 1),
+    iconTheme: const IconThemeData(color: Color(0xFF8FA9BC)),
+    dividerTheme: DividerThemeData(color: const Color(0xFF96C6DE).withValues(alpha: 0.12), thickness: 1),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Color(0xFF1E222B),
-      modalBackgroundColor: Color(0xFF1E222B),
+      backgroundColor: Color(0xFF162635),
+      modalBackgroundColor: Color(0xFF162635),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: const Color(0xFF1E222B),
+      backgroundColor: const Color(0xFF162635),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.05)),
+        side: BorderSide(color: const Color(0xFF96C6DE).withValues(alpha: 0.14)),
       ),
-      titleTextStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white),
+      titleTextStyle: GoogleFonts.sora(fontSize: 20, fontWeight: FontWeight.w700, color: const Color(0xFFEBF4F7)),
     ),
-    textSelectionTheme: const TextSelectionThemeData(
-      cursorColor: Color(0xFF6366F1),
-      selectionColor: Color(0x4D6366F1),
-      selectionHandleColor: Color(0xFF6366F1),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: const Color(0xFF7EBABA),
+      selectionColor: const Color(0xFF7EBABA).withValues(alpha: 0.30),
+      selectionHandleColor: const Color(0xFF7EBABA),
     ),
   );
 }
 
-/// Neumorphic design system decoration utilities for tactile dual-shadow surfaces
+/// Elevated surface decoration utilities (Synthora 3D slate-cerulean style)
 class NeumorphicDecoration {
   static BoxDecoration convex({
     required bool isDark,
-    double borderRadius = 16,
+    double borderRadius = 18,
     Color? color,
     Border? border,
     double depth = 4.5,
   }) {
-    final baseColor = color ?? (isDark ? const Color(0xFF1E222B) : const Color(0xFFE8ECEF));
+    final baseColor = color ?? (isDark ? const Color(0xFF162635) : const Color(0xFFFFFFFF));
     return BoxDecoration(
       color: baseColor,
       borderRadius: BorderRadius.circular(borderRadius),
       border: border ??
           Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.75),
+            color: isDark
+                ? const Color(0xFF96C6DE).withValues(alpha: 0.14)
+                : const Color(0xFF2C6B8A).withValues(alpha: 0.14),
             width: 1,
           ),
-      boxShadow: isDark
-          ? [
-              BoxShadow(
-                color: const Color(0xFF2C323F).withValues(alpha: 0.65),
-                offset: Offset(-depth * 0.7, -depth * 0.7),
-                blurRadius: depth * 2,
-              ),
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.75),
-                offset: Offset(depth, depth),
-                blurRadius: depth * 2.2,
-              ),
-            ]
-          : [
-              BoxShadow(
-                color: Colors.white.withValues(alpha: 0.95),
-                offset: Offset(-depth, -depth),
-                blurRadius: depth * 2,
-              ),
-              BoxShadow(
-                color: const Color(0xFFA3B1C2).withValues(alpha: 0.65),
-                offset: Offset(depth, depth),
-                blurRadius: depth * 2,
-              ),
-            ],
+      boxShadow: [
+        BoxShadow(
+          color: isDark
+              ? Colors.black.withValues(alpha: 0.34)
+              : const Color(0xFF0F1B24).withValues(alpha: 0.08),
+          offset: const Offset(0, 8),
+          blurRadius: 20,
+        ),
+        BoxShadow(
+          color: isDark
+              ? Colors.black.withValues(alpha: 0.18)
+              : const Color(0xFF2C6B8A).withValues(alpha: 0.05),
+          offset: const Offset(0, 2),
+          blurRadius: 6,
+        ),
+      ],
     );
   }
 
@@ -255,22 +290,17 @@ class NeumorphicDecoration {
     Border? border,
     double depth = 3,
   }) {
-    final baseColor = color ?? (isDark ? const Color(0xFF161920) : const Color(0xFFDFE4EA));
+    final baseColor = color ?? (isDark ? const Color(0xFF0F1B26) : const Color(0xFFEEF4F8));
     return BoxDecoration(
       color: baseColor,
       borderRadius: BorderRadius.circular(borderRadius),
       border: border ??
           Border.all(
-            color: isDark ? const Color(0xFF282E3A) : const Color(0xFFCBD5E1),
+            color: isDark
+                ? const Color(0xFF96C6DE).withValues(alpha: 0.10)
+                : const Color(0xFF2C6B8A).withValues(alpha: 0.12),
             width: 1,
           ),
-      boxShadow: [
-        BoxShadow(
-          color: isDark ? Colors.black.withValues(alpha: 0.6) : const Color(0xFFA3B1C2).withValues(alpha: 0.5),
-          offset: Offset(depth * 0.6, depth * 0.6),
-          blurRadius: depth * 1.5,
-        ),
-      ],
     );
   }
 }

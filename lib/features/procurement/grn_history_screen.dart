@@ -23,6 +23,7 @@ class GRNHistoryScreen extends ConsumerStatefulWidget {
 class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  String _statusFilter = 'All'; // 'All' | 'Unpaid' | 'Paid'
 
   @override
   void dispose() {
@@ -72,14 +73,141 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
     );
   }
 
+  void _showRecordPaymentDialog(GRNModel grn) {
+    final balanceDue = (grn.totalCost - grn.amountPaid).clamp(0.0, double.infinity);
+    final amountCtrl = TextEditingController(text: balanceDue.toStringAsFixed(2));
+    final notesCtrl = TextEditingController();
+    String selectedMethod = 'CASH';
+    bool isSaving = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Text(
+              "Pay Supplier • ${grn.grnNumber}",
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 17,
+                color: isDark ? Colors.white : const Color(0xFF111827),
+              ),
+            ),
+            content: SizedBox(
+              width: 400,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    "Balance Due: Rs. ${balanceDue.toStringAsFixed(2)}",
+                    style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: "Payment Amount (Rs.)",
+                      prefixText: "Rs. ",
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: selectedMethod,
+                    decoration: const InputDecoration(labelText: "Payment Method"),
+                    items: const [
+                      DropdownMenuItem(value: 'CASH', child: Text("Cash")),
+                      DropdownMenuItem(value: 'BANK', child: Text("Bank Transfer")),
+                      DropdownMenuItem(value: 'CHEQUE', child: Text("Cheque")),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedMethod = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: notesCtrl,
+                    decoration: const InputDecoration(
+                      labelText: "Reference / Notes (Optional)",
+                      hintText: "e.g., Bank slip # or cheque #",
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                        if (amt <= 0 || amt > balanceDue + 0.01) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text("Enter an amount between 0.01 and ${balanceDue.toStringAsFixed(2)}."),
+                              backgroundColor: Colors.redAccent,
+                            ),
+                          );
+                          return;
+                        }
+                        setDialogState(() => isSaving = true);
+                        try {
+                          await ref.read(procurementRepositoryProvider).recordSupplierPayment(
+                                grn: grn,
+                                amount: amt,
+                                paymentMethod: selectedMethod,
+                                notes: notesCtrl.text,
+                              );
+                          if (mounted) {
+                            Navigator.pop(dialogCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text("Recorded supplier payment of Rs. ${amt.toStringAsFixed(2)}."),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() => isSaving = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent),
+                            );
+                          }
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text("Confirm Payment"),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _showGRNDetails(GRNModel grn) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? Colors.white : const Color(0xFF111827);
+    final subTextColor = isDark ? Colors.white60 : Colors.black54;
+    final balanceDue = (grn.totalCost - grn.amountPaid).clamp(0.0, double.infinity);
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
+        backgroundColor: isDark ? const Color(0xFF1C1C1E) : Colors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Colors.white.withOpacity(0.1)),
+          side: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFE5E7EB)),
         ),
         title: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -88,10 +216,10 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(grn.grnNumber,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                    style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 18)),
                 Text(
                   DateFormat('MMM dd, yyyy • hh:mm a').format(grn.receivedAt),
-                  style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12),
+                  style: TextStyle(color: subTextColor, fontSize: 12),
                 ),
               ],
             ),
@@ -111,7 +239,7 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                       const Icon(Icons.business, size: 16, color: Color(0xFF818CF8)),
                       const SizedBox(width: 6),
                       Text("Supplier: ${grn.supplierName}",
-                          style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                          style: TextStyle(color: textColor, fontSize: 14)),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -119,17 +247,17 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                 if (grn.invoiceNumber != null && grn.invoiceNumber!.isNotEmpty) ...[
                   Row(
                     children: [
-                      const Icon(Icons.receipt_long, size: 16, color: Colors.white54),
+                      Icon(Icons.receipt_long, size: 16, color: subTextColor),
                       const SizedBox(width: 6),
                       Text("Invoice Ref: ${grn.invoiceNumber}",
-                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                          style: TextStyle(color: subTextColor, fontSize: 13)),
                     ],
                   ),
                   const SizedBox(height: 12),
                 ],
-                const Divider(color: Colors.white12),
-                const Text("Received Items",
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                Divider(color: isDark ? Colors.white12 : Colors.black12),
+                Text("Received Items",
+                    style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 14)),
                 const SizedBox(height: 8),
                 ...grn.items.map((item) => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -141,32 +269,34 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(item.productName,
-                                    style: const TextStyle(color: Colors.white, fontSize: 13)),
+                                    style: TextStyle(color: textColor, fontSize: 13)),
                                 Text(
                                   "${item.quantity} units @ Rs. ${item.unitCostPrice.toStringAsFixed(2)}",
-                                  style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
+                                  style: TextStyle(color: subTextColor, fontSize: 11),
                                 ),
                               ],
                             ),
                           ),
                           Text(
                             "Rs. ${item.subTotal.toStringAsFixed(2)}",
-                            style: const TextStyle(
-                                color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 13),
+                            style: TextStyle(
+                                color: isDark ? Colors.cyanAccent : const Color(0xFF4F46E5),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13),
                           ),
                         ],
                       ),
                     )),
-                const Divider(color: Colors.white12, height: 20),
+                Divider(color: isDark ? Colors.white12 : Colors.black12, height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text("Total Inward Cost:",
-                        style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
+                    Text("Total Inward Cost:",
+                        style: TextStyle(color: textColor, fontWeight: FontWeight.bold)),
                     Text(
                       "Rs. ${grn.totalCost.toStringAsFixed(2)}",
                       style: const TextStyle(
-                          color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 16),
+                          color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 16),
                     ),
                   ],
                 ),
@@ -175,10 +305,23 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text("Amount Paid:", style: TextStyle(color: Colors.white54, fontSize: 13)),
+                      Text("Amount Paid:", style: TextStyle(color: subTextColor, fontSize: 13)),
                       Text(
                         "Rs. ${grn.amountPaid.toStringAsFixed(2)}",
-                        style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        style: TextStyle(color: textColor, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ],
+                if (balanceDue > 0.01) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text("Balance Due:", style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 13)),
+                      Text(
+                        "Rs. ${balanceDue.toStringAsFixed(2)}",
+                        style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                     ],
                   ),
@@ -186,18 +329,58 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                 if (grn.notes != null && grn.notes!.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text("Notes: ${grn.notes!}",
-                      style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12, fontStyle: FontStyle.italic)),
+                      style: TextStyle(color: subTextColor, fontSize: 12, fontStyle: FontStyle.italic)),
                 ],
+                Consumer(
+                  builder: (c, ref, _) {
+                    final paymentsAsync = ref.watch(supplierPaymentsStreamProvider);
+                    final grnPayments = (paymentsAsync.value ?? []).where((p) => p.grnId == grn.id).toList();
+                    if (grnPayments.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Divider(color: isDark ? Colors.white12 : Colors.black12, height: 20),
+                        Text("Payment History", style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 13)),
+                        const SizedBox(height: 6),
+                        ...grnPayments.map((p) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    "${DateFormat('MMM d, yyyy').format(p.paidAt)} • ${p.paymentMethod}",
+                                    style: TextStyle(color: subTextColor, fontSize: 12),
+                                  ),
+                                  Text(
+                                    "Rs. ${p.amount.toStringAsFixed(2)}",
+                                    style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            )),
+                      ],
+                    );
+                  },
+                ),
               ],
             ),
           ),
         ),
         actions: [
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.cyanAccent,
-              side: const BorderSide(color: Colors.cyanAccent),
+          if (balanceDue > 0.01)
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.payments_outlined, size: 16),
+              label: const Text("Record Payment"),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _showRecordPaymentDialog(grn);
+              },
             ),
+          OutlinedButton.icon(
             icon: const Icon(Icons.qr_code_2, size: 16),
             label: const Text("Print Labels"),
             onPressed: () {
@@ -222,7 +405,7 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Close", style: TextStyle(color: Colors.white70)),
+            child: const Text("Close"),
           ),
         ],
       ),
@@ -349,7 +532,20 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                 child: Text("Error: $err", style: const TextStyle(color: Colors.redAccent)),
               ),
               data: (grnList) {
+                double totalPayable = 0.0;
+                int unpaidCount = 0;
+                for (final g in grnList) {
+                  final due = (g.totalCost - g.amountPaid).clamp(0.0, double.infinity);
+                  if (due > 0.01 && g.paymentStatus != 'PAID') {
+                    totalPayable += due;
+                    unpaidCount++;
+                  }
+                }
+
                 final filtered = grnList.where((g) {
+                  final due = (g.totalCost - g.amountPaid).clamp(0.0, double.infinity);
+                  if (_statusFilter == 'Unpaid' && (due <= 0.01 || g.paymentStatus == 'PAID')) return false;
+                  if (_statusFilter == 'Paid' && due > 0.01 && g.paymentStatus != 'PAID') return false;
                   if (_searchQuery.isEmpty) return true;
                   final matchGrn = g.grnNumber.toLowerCase().contains(_searchQuery);
                   final matchSupplier = g.supplierName?.toLowerCase().contains(_searchQuery) ?? false;
@@ -357,52 +553,116 @@ class _GRNHistoryScreenState extends ConsumerState<GRNHistoryScreen> {
                   return matchGrn || matchSupplier || matchInv;
                 }).toList();
 
-                if (filtered.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.inventory_2_outlined, size: 64, color: Colors.white.withOpacity(0.3)),
-                        const SizedBox(height: 16),
-                        Text(
-                          _searchQuery.isEmpty ? "No GRN records yet" : "No GRN records match '$_searchQuery'",
-                          style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 16),
-                        ),
-                        const SizedBox(height: 12),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
-                          onPressed: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateGRNScreen()));
-                          },
-                          icon: const Icon(Icons.add, color: Colors.white),
-                          label: const Text("Receive First Shipment", style: TextStyle(color: Colors.white)),
-                        ),
-                      ],
+                return Column(
+                  children: [
+                    // Accounts Payable Summary + Filter Chips
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        children: [
+                          GlassCard(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            borderRadius: 16,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        "Outstanding Payables ($unpaidCount GRNs)",
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Theme.of(context).brightness == Brightness.dark ? Colors.white60 : Colors.black54,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      "Rs. ${NumberFormat('#,##0.00').format(totalPayable)}",
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: totalPayable > 0 ? Colors.redAccent : const Color(0xFF10B981),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: ['All', 'Unpaid', 'Paid'].map((status) {
+                                    final selected = _statusFilter == status;
+                                    return ChoiceChip(
+                                      label: Text(status, style: const TextStyle(fontSize: 12)),
+                                      selected: selected,
+                                      onSelected: (_) => setState(() => _statusFilter = status),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
                     ),
-                  );
-                }
-
-                if (isDesktop) {
-                  return GridView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 450,
-                      mainAxisExtent: 180,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.inventory_2_outlined,
+                                    size: 64,
+                                    color: Theme.of(context).brightness == Brightness.dark ? Colors.white30 : Colors.black26,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    _searchQuery.isEmpty ? "No GRN records match filter" : "No GRN records match '$_searchQuery'",
+                                    style: TextStyle(
+                                      color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : Colors.black54,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
+                                    onPressed: () {
+                                      Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateGRNScreen()));
+                                    },
+                                    icon: const Icon(Icons.add, color: Colors.white),
+                                    label: const Text("Receive First Shipment", style: TextStyle(color: Colors.white)),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : (isDesktop
+                              ? GridView.builder(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                                    maxCrossAxisExtent: 450,
+                                    mainAxisExtent: 180,
+                                    crossAxisSpacing: 16,
+                                    mainAxisSpacing: 16,
+                                  ),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (ctx, i) => _buildGRNCard(filtered[i]),
+                                )
+                              : ListView.builder(
+                                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                                  itemCount: filtered.length,
+                                  itemBuilder: (ctx, i) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: _buildGRNCard(filtered[i]),
+                                  ),
+                                )),
                     ),
-                    itemCount: filtered.length,
-                    itemBuilder: (ctx, i) => _buildGRNCard(filtered[i]),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  itemCount: filtered.length,
-                  itemBuilder: (ctx, i) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _buildGRNCard(filtered[i]),
-                  ),
+                  ],
                 );
               },
             ),

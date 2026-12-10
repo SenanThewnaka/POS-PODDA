@@ -20,21 +20,74 @@ class GlassScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark ? const Color(0xFF1E222B) : const Color(0xFFE8ECEF);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final backgroundColor = theme.scaffoldBackgroundColor;
 
     return Scaffold(
       extendBody: extendBody,
-      extendBodyBehindAppBar: true, // Seamless canvas behind app bar
+      extendBodyBehindAppBar: true,
       appBar: appBar,
       drawer: drawer,
       floatingActionButton: floatingActionButton,
       bottomNavigationBar: bottomNavigationBar,
       backgroundColor: backgroundColor,
-      body: SafeArea(
-        bottom: !extendBody, 
-        child: body,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _SynthoraBlueprintPainter(isDark: isDark),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            bottom: !extendBody,
+            child: body,
+          ),
+        ],
       ),
     );
   }
+}
+
+class _SynthoraBlueprintPainter extends CustomPainter {
+  final bool isDark;
+
+  const _SynthoraBlueprintPainter({required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const step = 64.0;
+    final linePaint = Paint()
+      ..color = (isDark ? const Color(0xFF96C6DE) : const Color(0xFF2C6B8A))
+          .withValues(alpha: isDark ? 0.045 : 0.04)
+      ..strokeWidth = 1.0;
+
+    for (double x = 0; x <= size.width; x += step) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    }
+    for (double y = 0; y <= size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+
+    final glowCenter = Offset(size.width * 0.85, size.height * 0.12);
+    final glowRadius = size.shortestSide * 0.65;
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          (isDark ? const Color(0xFF7EBABA) : const Color(0xFF2C6B8A))
+              .withValues(alpha: isDark ? 0.11 : 0.09),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(center: glowCenter, radius: glowRadius));
+
+    canvas.drawCircle(glowCenter, glowRadius, glowPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SynthoraBlueprintPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }

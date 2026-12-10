@@ -5,6 +5,7 @@ import 'package:sme_buddy/features/users/user_model.dart';
 import 'package:sme_buddy/features/inventory/stock_batch_model.dart';
 import 'package:sme_buddy/features/procurement/supplier_model.dart';
 import 'package:sme_buddy/features/procurement/grn_model.dart';
+import 'package:sme_buddy/features/procurement/supplier_payment_model.dart';
 
 final procurementRepositoryProvider = Provider<ProcurementRepository>((ref) {
   final userProfile = ref.watch(userProfileProvider).value;
@@ -22,6 +23,10 @@ final grnListStreamProvider = StreamProvider<List<GRNModel>>((ref) {
   return ref.watch(procurementRepositoryProvider).getGRNListStream();
 });
 
+final supplierPaymentsStreamProvider = StreamProvider.autoDispose<List<SupplierPaymentModel>>((ref) {
+  return ref.watch(procurementRepositoryProvider).getSupplierPaymentsStream();
+});
+
 class ProcurementRepository {
   final UserModel currentUser;
 
@@ -36,6 +41,11 @@ class ProcurementRepository {
       .collection('shops')
       .doc(currentUser.shopId)
       .collection('grn');
+
+  CollectionReference get _supplierPaymentsCollection => FirebaseFirestore.instance
+      .collection('shops')
+      .doc(currentUser.shopId)
+      .collection('supplier_payments');
 
   CollectionReference get _productsCollection => FirebaseFirestore.instance
       .collection('users')
@@ -131,6 +141,8 @@ class ProcurementRepository {
         currentStock: item.quantity,
         createdAt: DateTime.now(),
         isActive: true,
+        expiryDate: item.expiryDate,
+        batchNumber: item.batchNumber,
       );
 
       writeBatch.set(batchRef, newBatch.toMap());
@@ -330,5 +342,68 @@ class ProcurementRepository {
 
     writeBatch.set(grnRef, toSaveGRN.toMap(), SetOptions(merge: true));
     await writeBatch.commit();
+  }
+
+  Stream<List<SupplierPaymentModel>> getSupplierPaymentsStream({String? grnId}) {
+    return _supplierPaymentsCollection
+        .orderBy('paidAt', descending: true)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs
+          .map((doc) => SupplierPaymentModel.fromMap(doc.data() as Map<String, dynamic>, id: doc.id))
+          .toList();
+      if (grnId != null && grnId.isNotEmpty) {
+        return list.where((p) => p.grnId == grnId).toList();
+      }
+      return list;
+    });
+  }
+
+  Future<void> recordSupplierPayment({
+    required GRNModel grn,
+    required double amount,
+    required String paymentMethod,
+    String? notes,
+  }) async {
+    if (amount <= 0) {
+      throw Exception("Payment amount must be greater than zero.");
+    }
+    final remaining = (grn.totalCost - grn.amountPaid).clamp(0.0, double.infinity);
+    if (amount > remaining + 0.01) {
+      throw Exception("Payment amount exceeds remaining balance (Rs. ${remaining.toStringAsFixed(2)}).");
+    }
+
+    final grnRef = _grnCollection.doc(grn.id);
+    final paymentRef = _supplierPaymentsCollection.doc();
+
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final freshSnap = await transaction.get(grnRef);
+      if (!freshSnap.exists) {
+        throw Exception("GRN record not found.");
+      }
+      final freshGrn = GRNModel.fromMap(freshSnap.data() as Map<String, dynamic>, id: freshSnap.id);
+      final newPaid = (freshGrn.amountPaid + amount).clamp(0.0, freshGrn.totalCost);
+      final newStatus = newPaid >= freshGrn.totalCost - 0.01 ? 'PAID' : 'PARTIAL';
+
+      transaction.update(grnRef, {
+        'amountPaid': newPaid,
+        'paymentStatus': newStatus,
+      });
+
+      final payment = SupplierPaymentModel(
+        id: paymentRef.id,
+        grnId: freshGrn.id,
+        grnNumber: freshGrn.grnNumber,
+        supplierId: freshGrn.supplierId,
+        supplierName: freshGrn.supplierName,
+        amount: amount,
+        paymentMethod: paymentMethod,
+        paidAt: DateTime.now(),
+        notes: notes?.trim().isEmpty == true ? null : notes?.trim(),
+        recordedById: currentUser.uid,
+        recordedByName: currentUser.name,
+      );
+      transaction.set(paymentRef, payment.toMap());
+    });
   }
 }

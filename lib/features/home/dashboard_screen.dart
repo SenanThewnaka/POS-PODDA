@@ -13,6 +13,8 @@ import 'package:sme_buddy/features/users/user_repository.dart';
 import 'package:sme_buddy/features/users/app_permissions.dart';
 import 'package:sme_buddy/features/procurement/grn_history_screen.dart';
 import 'package:sme_buddy/features/shifts/shift_history_screen.dart';
+import 'package:sme_buddy/features/reports/expenses_screen.dart';
+import 'package:sme_buddy/features/inventory/stock_adjustments_screen.dart';
 import 'package:sme_buddy/utils/glass_scaffold.dart';
 import 'package:sme_buddy/utils/glass_card.dart';
 import 'package:sme_buddy/utils/connectivity_banner.dart';
@@ -40,6 +42,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _navigateTo(int index) async {
     if (index == 2) {
       if (!await SubscriptionGuard.check(context, ref, SubscriptionAction.accessCreditBook)) {
+        return;
+      }
+    } else if (index == 5) {
+      if (!await SubscriptionGuard.check(context, ref, SubscriptionAction.useGRN)) {
         return;
       }
     }
@@ -73,6 +79,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ? (isDesktopOrTablet ? const ReportsScreen() : const MenuScreen())
           : const SizedBox.shrink(),
       _loadedTabs.contains(4) ? const SettingsScreen() : const SizedBox.shrink(),
+      _loadedTabs.contains(5) ? const GRNHistoryScreen() : const SizedBox.shrink(),
+      _loadedTabs.contains(6) ? const ExpensesScreen() : const SizedBox.shrink(),
+      _loadedTabs.contains(7) ? const ShiftHistoryScreen() : const SizedBox.shrink(),
+      _loadedTabs.contains(8) ? const StockAdjustmentsScreen() : const SizedBox.shrink(),
     ];
 
     Widget body = PageView(
@@ -105,12 +115,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       extendBody: true, // Important for glass effect behind nav bar on mobile
       body: ConnectivityBanner(child: body),
       bottomNavigationBar: Container(
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        height: 64, // Floating style
-        decoration: NeumorphicDecoration.convex(
-          isDark: isDark,
-          borderRadius: 32,
-          depth: 5,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        height: 66,
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+          borderRadius: BorderRadius.circular(33),
+          border: Border.all(
+            color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E7EB),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.08),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
         ),
         child: Row(
           children: [
@@ -134,10 +155,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       curve: Curves.easeInOut,
       width: isCollapsed ? 76 : 230,
       margin: const EdgeInsets.all(12),
-      decoration: NeumorphicDecoration.convex(
-        isDark: isDark,
-        borderRadius: 20,
-        depth: 4.5,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E7EB),
+          width: 1,
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
@@ -221,42 +245,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       Divider(height: 1, color: borderColor),
                       const SizedBox(height: 16),
 
-                      // 2. Navigation Items
+                      // 2. Navigation Items (Grouped for clarity)
                       _buildSidebarItem(0, Icons.point_of_sale_rounded, "POS Register", activeColor, isDark, isCollapsed),
                       const SizedBox(height: 6),
                       _buildSidebarItem(1, Icons.inventory_2_rounded, "Inventory / Stock", activeColor, isDark, isCollapsed),
                       const SizedBox(height: 6),
                       if (user?.hasPermission(AppPermissions.canManageInventory) ?? true) ...[
-                        _buildSidebarActionItem(
-                          icon: Icons.local_shipping_outlined,
-                          label: "Procurement & ERP",
-                          activeColor: activeColor,
-                          isDark: isDark,
-                          isCollapsed: isCollapsed,
-                          onTap: () async {
-                            if (await SubscriptionGuard.check(context, ref, SubscriptionAction.useGRN)) {
-                              if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const GRNHistoryScreen()));
-                            }
-                          },
-                        ),
+                        _buildSidebarItem(5, Icons.local_shipping_outlined, "Procurement & AP", activeColor, isDark, isCollapsed),
+                        const SizedBox(height: 6),
+                        _buildSidebarItem(8, Icons.fact_check_outlined, "Adjustments & Expiry", activeColor, isDark, isCollapsed),
                         const SizedBox(height: 6),
                       ],
+                      Divider(height: 16, color: borderColor),
                       _buildSidebarItem(2, Icons.account_balance_wallet_rounded, "Credit Book (Naya)", activeColor, isDark, isCollapsed),
                       const SizedBox(height: 6),
                       _buildSidebarItem(3, Icons.bar_chart_rounded, "Sales Reports", activeColor, isDark, isCollapsed),
                       const SizedBox(height: 6),
-                      _buildSidebarActionItem(
-                        icon: Icons.point_of_sale_rounded,
-                        label: "Shifts & Balancing",
-                        activeColor: activeColor,
-                        isDark: isDark,
-                        isCollapsed: isCollapsed,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const ShiftHistoryScreen()),
-                        ),
-                      ),
+                      _buildSidebarItem(6, Icons.receipt_long_outlined, "Expenses", activeColor, isDark, isCollapsed),
                       const SizedBox(height: 6),
+                      _buildSidebarItem(7, Icons.point_of_sale_rounded, "Shifts & Balancing", activeColor, isDark, isCollapsed),
+                      Divider(height: 16, color: borderColor),
                       _buildSidebarItem(4, Icons.settings_rounded, "Settings", activeColor, isDark, isCollapsed),
 
                       const Spacer(),
@@ -494,22 +502,37 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   Widget _buildNavItem(int index, IconData icon, String label) {
     final isSelected = _currentIndex == index;
-    final color = isSelected 
-        ? (Theme.of(context).brightness == Brightness.dark ? Colors.cyanAccent : Colors.blueAccent)
-        : (Theme.of(context).brightness == Brightness.dark ? Colors.grey : Colors.black54);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeBg = isDark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFF4F46E5).withValues(alpha: 0.10);
+    final color = isSelected
+        ? (isDark ? Colors.white : const Color(0xFF4F46E5))
+        : (isDark ? Colors.white54 : Colors.black54);
 
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => _navigateTo(index),
-        child: SizedBox(
-          height: double.infinity,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(
+            color: isSelected ? activeBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(26),
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color, size: 26),
-              const SizedBox(height: 4),
-              Text(label, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+              Icon(icon, color: color, size: 22),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ),
@@ -525,42 +548,85 @@ class MenuScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(userProfileProvider).value;
-    
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(title: const Text("Menu"), backgroundColor: Colors.transparent),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
           if (user != null)
             _buildMenuCard(
-              context, 
-              Icons.person, 
-              user.name, 
+              context,
+              Icons.person,
+              user.name,
               user.shopName ?? "My Shop",
-              onTap: () {}, // Maybe profile edit later
+              onTap: () {},
             ),
-            
-          const SizedBox(height: 16),
-          
-          if (user?.isAdmin == true)
-            _buildMenuItem(context, Icons.bar_chart, "Reports", Colors.purpleAccent, () {
-               Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()));
-            }),
 
-          if (user?.hasPermission(AppPermissions.canManageInventory) ?? true)
-            _buildMenuItem(context, Icons.local_shipping_outlined, "Procurement & ERP (GRN)", Colors.cyanAccent, () async {
-               if (await SubscriptionGuard.check(context, ref, SubscriptionAction.useGRN)) {
-                  if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const GRNHistoryScreen()));
-               }
-            }),
+          const SizedBox(height: 20),
+          Text(
+            "OPERATIONS",
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.0,
+              color: isDark ? Colors.white54 : Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 8),
 
-          _buildMenuItem(context, Icons.point_of_sale_rounded, "Shifts & Cash Balancing", Colors.greenAccent, () {
-             Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftHistoryScreen()));
+          if (user?.hasPermission(AppPermissions.canManageInventory) ?? true) ...[
+            _buildMenuItem(context, Icons.local_shipping_outlined, "Procurement & Suppliers (GRN)", const Color(0xFF06B6D4), () async {
+              if (await SubscriptionGuard.check(context, ref, SubscriptionAction.useGRN)) {
+                if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const GRNHistoryScreen()));
+              }
+            }),
+            _buildMenuItem(context, Icons.fact_check_outlined, "Stock Adjustments & Expiry", const Color(0xFFF59E0B), () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const StockAdjustmentsScreen()));
+            }),
+          ],
+
+          _buildMenuItem(context, Icons.point_of_sale_rounded, "Shifts & Cash Balancing", const Color(0xFF10B981), () {
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftHistoryScreen()));
           }),
-            
-          _buildMenuItem(context, Icons.settings, "Settings", Colors.blueAccent, () {
-             Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+
+          const SizedBox(height: 12),
+          Text(
+            "FINANCE & ANALYTICS",
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.0,
+              color: isDark ? Colors.white54 : Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          if (user?.isAdmin == true)
+            _buildMenuItem(context, Icons.bar_chart, "Sales Reports & P&L", const Color(0xFFA855F7), () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()));
+            }),
+
+          _buildMenuItem(context, Icons.receipt_long_outlined, "Business Expenses", const Color(0xFFEC4899), () {
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()));
+          }),
+
+          const SizedBox(height: 12),
+          Text(
+            "ACCOUNT",
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.0,
+              color: isDark ? Colors.white54 : Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          _buildMenuItem(context, Icons.settings, "Settings & Appearance", const Color(0xFF6366F1), () {
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
           }),
         ],
       ),

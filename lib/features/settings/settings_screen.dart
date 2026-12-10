@@ -88,20 +88,68 @@ class SettingsScreen extends ConsumerWidget {
             // THEME SWITCHER
             Builder(
               builder: (context) {
-                 final themeMode = currentTheme;
-                 final isDark = themeMode == ThemeMode.dark || (themeMode == ThemeMode.system && MediaQuery.of(context).platformBrightness == Brightness.dark);
-                 
+                 final isDark = Theme.of(context).brightness == Brightness.dark;
                  return GlassCard(
                    margin: const EdgeInsets.only(bottom: 12),
-                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                   child: SwitchListTile(
-                     title: Text("Dark Mode", style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black)),
-                     secondary: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: isDark ? Colors.cyanAccent : Colors.orangeAccent),
-                     value: isDark,
-                     activeColor: Colors.cyanAccent,
-                     onChanged: (val) {
-                        ref.read(themeModeProvider.notifier).setTheme(val ? ThemeMode.dark : ThemeMode.light);
-                     },
+                   padding: const EdgeInsets.all(16),
+                   child: Column(
+                     crossAxisAlignment: CrossAxisAlignment.start,
+                     children: [
+                       Text(
+                         "Appearance",
+                         style: TextStyle(
+                           fontWeight: FontWeight.bold,
+                           fontSize: 15,
+                           color: isDark ? Colors.white : const Color(0xFF111827),
+                         ),
+                       ),
+                       const SizedBox(height: 12),
+                       Container(
+                         padding: const EdgeInsets.all(4),
+                         decoration: BoxDecoration(
+                           color: isDark ? const Color(0xFF0E0E10) : const Color(0xFFF3F4F6),
+                           borderRadius: BorderRadius.circular(12),
+                         ),
+                         child: Row(
+                           children: [
+                             for (final entry in [
+                               (ThemeMode.system, "System"),
+                               (ThemeMode.light, "Light"),
+                               (ThemeMode.dark, "Dark"),
+                             ])
+                               Expanded(
+                                 child: GestureDetector(
+                                   onTap: () => ref.read(themeModeProvider.notifier).setTheme(entry.$1),
+                                   child: AnimatedContainer(
+                                     duration: const Duration(milliseconds: 180),
+                                     padding: const EdgeInsets.symmetric(vertical: 10),
+                                     decoration: BoxDecoration(
+                                       color: currentTheme == entry.$1
+                                           ? (isDark ? const Color(0xFF2C2C2E) : Colors.white)
+                                           : Colors.transparent,
+                                       borderRadius: BorderRadius.circular(9),
+                                       boxShadow: currentTheme == entry.$1 && !isDark
+                                           ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 4, offset: const Offset(0, 1))]
+                                           : null,
+                                     ),
+                                     child: Text(
+                                       entry.$2,
+                                       textAlign: TextAlign.center,
+                                       style: TextStyle(
+                                         fontSize: 13,
+                                         fontWeight: currentTheme == entry.$1 ? FontWeight.w700 : FontWeight.w500,
+                                         color: currentTheme == entry.$1
+                                             ? (isDark ? Colors.white : const Color(0xFF111827))
+                                             : (isDark ? Colors.white54 : Colors.black54),
+                                       ),
+                                     ),
+                                   ),
+                                 ),
+                               ),
+                           ],
+                         ),
+                       ),
+                     ],
                    ),
                  );
               }
@@ -409,7 +457,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 trailing: const Icon(Icons.open_in_new, size: 16, color: Colors.white54),
                 onTap: () async {
-                   const url = 'https://pos-podda.web.app/legal.html';
+                   const url = 'https://pospodda.app/legal';
                    if (await canLaunchUrlString(url)) {
                      await launchUrlString(url);
                    }

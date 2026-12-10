@@ -8,6 +8,7 @@ import 'package:sme_buddy/features/subscription/payments_lk_service.dart';
 import 'package:sme_buddy/features/users/user_repository.dart';
 import 'package:sme_buddy/utils/glass_scaffold.dart';
 import 'package:sme_buddy/utils/glass_card.dart';
+import 'package:sme_buddy/utils/floating_3d_icon.dart';
 
 class PlansScreen extends ConsumerStatefulWidget {
   const PlansScreen({super.key});
@@ -69,7 +70,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
   }
 
   Color get _tierColor =>
-      _selectedTier == 'plus' ? const Color(0xFF0EA5E9) : const Color(0xFF6366F1);
+      _selectedTier == 'plus' ? const Color(0xFF286F78) : const Color(0xFF2C6B8A);
 
   Future<void> _handlePayment() async {
     final user = ref.read(userProfileProvider).value;
@@ -128,13 +129,13 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    "Complete Payment on Payments.lk",
+                    "Complete Payment on PayHere",
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    "We opened the secure Payments.lk checkout page. Once you have completed payment via Card or LANKAQR, tap below to activate your plan.",
+                    "We opened the secure PayHere checkout page. Once you have completed payment via Card, Visa/Master, or LANKAQR, tap below to activate your plan.",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Theme.of(context).brightness == Brightness.dark
@@ -248,6 +249,36 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            GlassCard(
+              accentTopBorder: true,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  const Floating3DIcon(
+                    assetPath: 'assets/3d/shield-pay.png',
+                    size: 56,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Secure In-App Billing (LKR)",
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          "Choose Plus (+) or Pro below. Checkout is verified server-side for your shop.",
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
             // Current Plan Status Header
             if (user != null) _buildCurrentStatusBanner(user, isDark),
             const SizedBox(height: 20),
@@ -665,34 +696,43 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
             children: [
               const Icon(Icons.shield_outlined, size: 16, color: Colors.green),
               const SizedBox(width: 6),
-              const Text("Secured by Payments.lk • 128-bit SSL", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green)),
+              const Text("Secured by PayHere • 128-bit SSL", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green)),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            "Transaction Security: Your payment is processed securely via Payments.lk using 128-bit SSL encryption. Card details are never stored on our servers. This ensures your data is protected against interception during transmission.",
+            "Transaction Security: Your payment is processed securely via PayHere using 128-bit SSL encryption. Card details are never stored on our servers. This ensures your data is protected against interception during transmission.",
             style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
           ),
           const SizedBox(height: 8),
           Text(
-            "Billing Terms: By proceeding, you authorize a recurring charge of LKR (Sri Lankan Rupee) ${_selectedOption.priceLkr.toStringAsFixed(2)} every ${_selectedOption.label.toLowerCase()} for the POS Podda ${_selectedTier.toUpperCase()} plan. You may cancel at any time via the 'Settings' menu.",
+            "Billing Terms: By proceeding, you authorize a payment of LKR (Sri Lankan Rupee) ${_selectedOption.priceLkr.toStringAsFixed(2)} for ${_selectedOption.label.toLowerCase()} of the POS Podda ${_selectedTier.toUpperCase()} plan. You may cancel at any time via the 'Settings' menu.",
             style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
           ),
           const SizedBox(height: 8),
           Text(
-            "Merchant Location: Synthora Software, Colombo, Sri Lanka.",
+            "Merchant Location: Synthora Software, 303, Godagama Road, Athurugiriya, Sri Lanka.",
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.black87),
           ),
           const SizedBox(height: 8),
           Center(
-            child: TextButton(
-              onPressed: () async {
-                final url = 'https://pos-podda.web.app/legal.html';
-                if (await canLaunchUrlString(url)) {
-                  await launchUrlString(url);
-                }
-              },
-              child: const Text("View Terms, Privacy, and Refund Policies", style: TextStyle(fontSize: 11, decoration: TextDecoration.underline)),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => launchUrlString('https://pospodda.app/terms', mode: LaunchMode.externalApplication),
+                  child: const Text("Terms", style: TextStyle(fontSize: 11, decoration: TextDecoration.underline)),
+                ),
+                TextButton(
+                  onPressed: () => launchUrlString('https://pospodda.app/privacy', mode: LaunchMode.externalApplication),
+                  child: const Text("Privacy Policy", style: TextStyle(fontSize: 11, decoration: TextDecoration.underline)),
+                ),
+                TextButton(
+                  onPressed: () => launchUrlString('https://pospodda.app/refund', mode: LaunchMode.externalApplication),
+                  child: const Text("Refund Policy", style: TextStyle(fontSize: 11, decoration: TextDecoration.underline)),
+                ),
+              ],
             ),
           )
         ],

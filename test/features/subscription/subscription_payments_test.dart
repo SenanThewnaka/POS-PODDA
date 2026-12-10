@@ -267,7 +267,7 @@ void main() {
       expect(find.text("PAY RS. 4,200 • 3 MONTHS PLUS"), findsOneWidget);
 
       // Gateway trust assurance
-      expect(find.textContaining("Secured by Payments.lk"), findsOneWidget);
+      expect(find.textContaining("Secured by PayHere"), findsOneWidget);
     });
 
     testWidgets('renders status banner when expiryDate is null', (tester) async {

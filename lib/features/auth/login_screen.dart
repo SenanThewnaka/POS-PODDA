@@ -8,8 +8,10 @@ import 'package:sme_buddy/features/auth/widgets/google_sign_in_button.dart';
 import 'package:sme_buddy/features/users/user_repository.dart';
 import 'package:sme_buddy/utils/glass_scaffold.dart';
 import 'package:sme_buddy/utils/glass_card.dart';
+import 'package:sme_buddy/utils/floating_3d_icon.dart';
 import 'package:sme_buddy/utils/login_rate_limiter.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -284,21 +286,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         child: SingleChildScrollView(
           child: Padding(
             padding: const EdgeInsets.all(24.0),
-            child: GlassCard(
-              borderRadius: 24,
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Icon(Icons.store_mall_directory_rounded, size: 80, color: Colors.cyanAccent),
-                    const SizedBox(height: 16),
-                    Text(
-                      "POS Podda",
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.outfit(fontSize: 32, fontWeight: FontWeight.bold, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black),
-                    ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: GlassCard(
+                borderRadius: 24,
+                accentTopBorder: true,
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Center(
+                        child: Floating3DIcon(
+                          assetPath: 'assets/3d/pos-terminal.png',
+                          size: 96,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        "POS Podda",
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.sora(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w700,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
                     const SizedBox(height: 8),
                     Text(
                       "Login to your shop",
@@ -339,7 +353,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: _handleForgotPassword,
-                        child: const Text("Forgot Password?", style: TextStyle(color: Colors.cyanAccent)),
+                        child: Text(
+                          "Forgot Password?",
+                          style: TextStyle(color: Theme.of(context).colorScheme.primary),
+                        ),
                       ),
                     ),
                     if (_remainingSeconds > 0) ...[
@@ -446,17 +463,73 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     
                     const SizedBox(height: 24),
-                    OutlinedButton.icon(
-                       onPressed: () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()));
-                       },
-                       icon: const Icon(Icons.badge, color: Colors.white),
-                       label: const Text("LOGIN AS EMPLOYEE"),
-                       style: OutlinedButton.styleFrom(
-                         foregroundColor: Colors.white,
-                         side: const BorderSide(color: Colors.white54),
-                       ),
-                    )
+                    Builder(
+                      builder: (ctx) {
+                        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+                        final btnFg = isDark ? Colors.white : const Color(0xFF1E293B);
+                        final borderCol = isDark ? Colors.white54 : Colors.black26;
+                        return OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()));
+                          },
+                          icon: Icon(Icons.badge, color: btnFg),
+                          label: const Text("LOGIN AS EMPLOYEE"),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: btnFg,
+                            side: BorderSide(color: borderCol),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 20),
+                    Builder(
+                      builder: (ctx) {
+                        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+                        final muted = isDark ? Colors.white54 : Colors.black54;
+                        final linkColor = isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
+                        Widget pubLink(String label, String url) {
+                          return InkWell(
+                            onTap: () => launchUrlString(url, mode: LaunchMode.externalApplication),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: linkColor,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+
+                        return Column(
+                          children: [
+                            Text(
+                              "Synthora Software • 303, Godagama Road, Athurugiriya",
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 11, color: muted),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 4,
+                              runSpacing: 2,
+                              children: [
+                                pubLink("Pricing", "https://pospodda.app/pricing"),
+                                pubLink("About & Contact", "https://pospodda.app/about"),
+                                pubLink("Terms", "https://pospodda.app/terms"),
+                                pubLink("Privacy", "https://pospodda.app/privacy"),
+                                pubLink("Refund Policy", "https://pospodda.app/refund"),
+                              ],
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -464,6 +537,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 }

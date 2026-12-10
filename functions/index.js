@@ -1,457 +1,456 @@
 const crypto = require("crypto");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
-const admin = require("firebase-admin");
-const {
-  SUBSCRIPTION_CATALOG,
-  getCheckoutTerms,
-  assertPaymentMatchesCheckout,
-} = require("./payment_validation");
-const { verifyPaymentsSignature, parsePaymentsLkEvent } = require("./webhook_validation");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 
-const paymentsApiSecret = defineSecret("PAYMENTS_LK_SECRET_KEY");
-const paymentsWebhookSecret = defineSecret("PAYMENTS_LK_WEBHOOK_SECRET");
+const payhereMerchantSecret = defineSecret("PAYHERE_MERCHANT_SECRET");
 
-if (!admin.apps.length) admin.initializeApp();
+if (!getApps().length) initializeApp();
+const db = getFirestore();
 
-const db = admin.firestore();
-const PAYMENTS_API_BASE = "https://api.payments.lk/v1";
+// Server-authoritative subscription catalog
+const SUBSCRIPTION_CATALOG = {
+  plus: {
+    name: "POS Podda Plus (+)",
+    options: {
+      monthly: { months: 1, durationDays: 30, priceLkr: 1500, amountCents: 150000, label: "1 Month" },
+      quarterly: { months: 3, durationDays: 90, priceLkr: 4200, amountCents: 420000, label: "3 Months" },
+      semi_annual: { months: 6, durationDays: 180, priceLkr: 7900, amountCents: 790000, label: "6 Months" },
+      yearly: { months: 12, durationDays: 365, priceLkr: 14900, amountCents: 1490000, label: "1 Year" },
+    },
+  },
+  pro: {
+    name: "POS Podda Pro",
+    options: {
+      monthly: { months: 1, durationDays: 30, priceLkr: 2900, amountCents: 290000, label: "1 Month" },
+      quarterly: { months: 3, durationDays: 90, priceLkr: 7900, amountCents: 790000, label: "3 Months" },
+      semi_annual: { months: 6, durationDays: 180, priceLkr: 14900, amountCents: 1490000, label: "6 Months" },
+      yearly: { months: 12, durationDays: 365, priceLkr: 27900, amountCents: 2790000, label: "1 Year" },
+    },
+  },
+};
 
-function paymentApiKey() {
-  return paymentsApiSecret.value() || process.env.PAYMENTS_LK_SECRET_KEY || process.env.PAYMENTS_LK_KEY || "";
+function getPayHereMerchantId() {
+  return (process.env.PAYHERE_MERCHANT_ID || "").trim();
 }
 
-async function requireActiveOwner(uid) {
-  const snapshot = await db.collection("users").doc(uid).get();
-  if (!snapshot.exists) throw new HttpsError("permission-denied", "An active shop owner profile is required.");
-  const user = snapshot.data();
-  if (user.role !== "owner" || user.shopId !== uid || user.isActive === false || user.isDeleted === true) {
-    throw new HttpsError("permission-denied", "Only the active shop owner may manage this subscription.");
-  }
-  return { ref: snapshot.ref, data: user };
+function getPayHereMerchantSecret() {
+  return (payhereMerchantSecret.value() || process.env.PAYHERE_MERCHANT_SECRET || "").trim();
 }
 
-async function fetchGatewayPayment(paymentId, secretKey) {
-  const response = await fetch(`${PAYMENTS_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {
-    headers: { Authorization: `Bearer ${secretKey}` },
-  });
-  if (!response.ok) {
-    console.error("Payments.lk payment lookup failed with status", response.status);
-    throw new HttpsError("failed-precondition", "The payment could not be verified with the payment provider.");
-  }
-  return response.json();
+function getPayHereCheckoutEndpoint() {
+  const isSandbox = (process.env.PAYHERE_SANDBOX || "").trim().toLowerCase() === "true";
+  return isSandbox
+    ? "https://sandbox.payhere.lk/pay/checkout"
+    : "https://www.payhere.lk/pay/checkout";
 }
 
-async function resolvePaymentId(checkoutId, checkoutData, requestedPaymentId, secretKey) {
-  const storedPaymentId = typeof checkoutData.paymentId === "string" && checkoutData.paymentId.length
-    ? checkoutData.paymentId
-    : null;
-
-  if (storedPaymentId && requestedPaymentId && storedPaymentId !== requestedPaymentId) {
-    throw new HttpsError("permission-denied", "The payment ID does not match this checkout.");
-  }
-  if (storedPaymentId) return storedPaymentId;
-
-  // A client-supplied payment ID is not trusted unless the provider links it to this checkout.
-  const response = await fetch(`${PAYMENTS_API_BASE}/checkouts/${encodeURIComponent(checkoutId)}`, {
-    headers: { Authorization: `Bearer ${secretKey}` },
-  });
-  if (!response.ok) {
-    console.error("Payments.lk checkout lookup failed with status", response.status);
-    throw new HttpsError("failed-precondition", "The checkout could not be verified with the payment provider.");
-  }
-  const gatewayCheckout = await response.json();
-  if (gatewayCheckout.id !== checkoutId) {
-    throw new HttpsError("permission-denied", "The provider checkout ID does not match the recorded checkout.");
-  }
-  const gatewayPaymentId = gatewayCheckout.payment?.id || gatewayCheckout.paymentId || null;
-  if (!gatewayPaymentId) return null;
-  if (requestedPaymentId && requestedPaymentId !== gatewayPaymentId) {
-    throw new HttpsError("permission-denied", "The payment ID does not match this checkout.");
-  }
-  return gatewayPaymentId;
+function getFunctionsBaseUrl() {
+  const override = (process.env.FUNCTIONS_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (override) return override;
+  const projectId = process.env.GCLOUD_PROJECT || "pos-podda";
+  return `https://us-central1-${projectId}.cloudfunctions.net`;
 }
 
-function validatePayment(paymentData, checkoutData, paymentId) {
-  try {
-    getCheckoutTerms(checkoutData);
-    return assertPaymentMatchesCheckout(paymentData, checkoutData, paymentId);
-  } catch (error) {
-    console.error("Payment validation rejected a checkout:", error.message);
-    throw new HttpsError("failed-precondition", "The payment does not match the recorded subscription checkout.");
+function md5Upper(str) {
+  return crypto.createHash("md5").update(String(str), "utf8").digest("hex").toUpperCase();
+}
+
+function generatePayHereCheckoutHash({ merchantId, orderId, amountFormatted, currency, merchantSecret }) {
+  const hashedSecret = md5Upper(merchantSecret);
+  return md5Upper(`${merchantId}${orderId}${amountFormatted}${currency}${hashedSecret}`);
+}
+
+function verifyPayHereNotifySig({ merchantId, orderId, payhereAmount, payhereCurrency, statusCode, md5sig, merchantSecret }) {
+  if (!merchantId || !orderId || !payhereAmount || !payhereCurrency || statusCode === undefined || !md5sig || !merchantSecret) {
+    return false;
   }
+  const hashedSecret = md5Upper(merchantSecret);
+  const expected = md5Upper(
+    `${merchantId}${orderId}${payhereAmount}${payhereCurrency}${statusCode}${hashedSecret}`
+  );
+  const sigBuf = Buffer.from(String(md5sig).toUpperCase(), "utf8");
+  const expBuf = Buffer.from(expected, "utf8");
+  return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function expiryFromUserData(userData, durationDays) {
   const now = new Date();
-  const existingExpiry = userData.expiryDate && typeof userData.expiryDate.toDate === "function"
-    ? userData.expiryDate.toDate()
-    : null;
+  const existingExpiry = userData?.expiryDate ? userData.expiryDate.toDate() : null;
   const baseDate = existingExpiry && existingExpiry > now ? existingExpiry : now;
   return new Date(baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
 }
 
-exports.createCheckoutSession = onCall({ cors: true, secrets: [paymentsApiSecret] }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "You must be logged in to start a subscription payment.");
-  if (request.auth.token.email_verified !== true) {
-    throw new HttpsError("permission-denied", "Verify the shop owner email before starting a subscription payment.");
+/**
+ * Callable Function: createCheckoutSession
+ * Records a pending PayHere checkout session and returns the server-hosted redirect URL.
+ */
+exports.createCheckoutSession = onCall({ cors: true }, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "You must be logged in to initiate a subscription payment.");
   }
 
   const { tier, cycleKey } = request.data || {};
-  if (typeof tier !== "string" || typeof cycleKey !== "string") {
-    throw new HttpsError("invalid-argument", "A valid tier and billing cycle are required.");
+  if (typeof tier !== "string" || typeof cycleKey !== "string" || !tier.trim() || !cycleKey.trim()) {
+    throw new HttpsError("invalid-argument", "Missing or invalid 'tier' and 'cycleKey'.");
   }
-  const normalizedTier = tier.toLowerCase();
-  const normalizedCycle = cycleKey.toLowerCase();
-  const planOption = SUBSCRIPTION_CATALOG[normalizedTier]?.options[normalizedCycle];
-  if (!planOption) throw new HttpsError("invalid-argument", "The selected subscription option is invalid.");
+
+  const normalizedTier = tier.trim().toLowerCase();
+  const normalizedCycleKey = cycleKey.trim().toLowerCase();
+
+  const tierCatalog = SUBSCRIPTION_CATALOG[normalizedTier];
+  if (!tierCatalog) {
+    throw new HttpsError("invalid-argument", `Invalid tier selected: ${tier}`);
+  }
+
+  const planOption = tierCatalog.options[normalizedCycleKey];
+  if (!planOption) {
+    throw new HttpsError("invalid-argument", `Invalid cycleKey selected: ${cycleKey}`);
+  }
+
+  const merchantId = getPayHereMerchantId();
+  if (!merchantId) {
+    console.error("PAYHERE_MERCHANT_ID is not configured.");
+    throw new HttpsError("failed-precondition", "PayHere Merchant ID is not configured on the server.");
+  }
 
   const uid = request.auth.uid;
-  const { data: userData } = await requireActiveOwner(uid);
-  const customerName = userData.name || request.auth.token.name || "Valued Merchant";
-  const customerEmail = userData.email || request.auth.token.email;
-  const customerPhone = userData.mobile || "";
-  const secretKey = paymentApiKey();
-  if (!secretKey) throw new HttpsError("failed-precondition", "The payment provider is not configured on the server.");
+  const userDoc = await db.collection("users").doc(uid).get();
+  const userData = userDoc.exists ? userDoc.data() : {};
 
-  const reference = `sub_${uid.substring(0, 8)}_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`;
-  const planName = normalizedTier === "plus" ? "POS Podda Plus (+)" : "POS Podda Pro";
-  const label = {
-    monthly: "1 Month",
-    quarterly: "3 Months",
-    semi_annual: "6 Months",
-    yearly: "1 Year",
-  }[normalizedCycle];
-  const response = await fetch(`${PAYMENTS_API_BASE}/checkouts`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${secretKey}`,
-      "Content-Type": "application/json",
-      "Idempotency-Key": `chk_${crypto.randomUUID()}`,
-    },
-    body: JSON.stringify({
-      amountCents: planOption.amountCents,
-      description: `${planName} - ${label} Subscription`,
-      reference,
-      customer: { name: customerName, email: customerEmail, phone: customerPhone },
-    }),
-  });
+  const customerName = String(userData.name || request.auth.token.name || "Valued Merchant").substring(0, 100);
+  const customerEmail = String(userData.email || request.auth.token.email || "billing@pospodda.lk").substring(0, 128);
+  const customerPhone = String(userData.mobile || "0770000000").substring(0, 50);
 
-  if (!response.ok) {
-    console.error("Payments.lk checkout creation failed with status", response.status);
-    throw new HttpsError("failed-precondition", "The payment provider could not create a checkout.");
-  }
-  const checkout = await response.json();
-  if (typeof checkout.id !== "string" || !checkout.id || typeof checkout.url !== "string" || !checkout.url) {
-    console.error("Payments.lk returned an incomplete checkout response.");
-    throw new HttpsError("internal", "The payment provider returned an invalid checkout response.");
-  }
+  const orderId = `sub_${uid.substring(0, 8)}_${Date.now()}`;
+  const amountFormatted = planOption.priceLkr.toFixed(2);
+  const checkoutUrl = `${getFunctionsBaseUrl()}/payhereRedirect?orderId=${encodeURIComponent(orderId)}`;
+  const itemDescription = `${tierCatalog.name} - ${planOption.label}`;
 
-  await db.collection("subscription_checkouts").doc(checkout.id).create({
-    checkoutId: checkout.id,
-    paymentId: checkout.payment?.id || null,
+  await db.collection("subscription_checkouts").doc(orderId).set({
+    checkoutId: orderId,
+    paymentId: null,
     userId: uid,
     tier: normalizedTier,
-    cycleKey: normalizedCycle,
+    cycleKey: normalizedCycleKey,
     durationDays: planOption.durationDays,
     amountCents: planOption.amountCents,
+    amountFormatted,
     currency: "LKR",
-    reference,
-    status: checkout.status || "open",
-    checkoutUrl: checkout.url,
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    itemDescription,
+    customerName,
+    customerEmail,
+    customerPhone,
+    status: "open",
+    checkoutUrl,
+    provider: "payhere",
+    createdAt: FieldValue.serverTimestamp(),
   });
 
   return {
     success: true,
-    checkoutId: checkout.id,
-    paymentId: checkout.payment?.id || null,
-    checkoutUrl: checkout.url,
-    status: checkout.status || "open",
+    checkoutId: orderId,
+    paymentId: null,
+    checkoutUrl,
     amountCents: planOption.amountCents,
+    status: "open",
   };
 });
 
-exports.verifyPaymentSession = onCall({ cors: true, secrets: [paymentsApiSecret] }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "You must be logged in to verify a subscription payment.");
-  const { checkoutId, paymentId: requestedPaymentId } = request.data || {};
-  if (typeof checkoutId !== "string" || !checkoutId) {
-    throw new HttpsError("invalid-argument", "A checkout ID created by this app is required.");
+/**
+ * HTTP Function: payhereRedirect
+ * Serves an auto-submitting HTML form that POSTs signed PayHere parameters to PayHere Checkout.
+ */
+exports.payhereRedirect = onRequest(
+  { cors: false, secrets: [payhereMerchantSecret] },
+  async (req, res) => {
+    const orderId = typeof req.query?.orderId === "string" ? req.query.orderId.trim() : "";
+    if (!orderId || orderId.includes("/") || orderId.length > 128) {
+      return res.status(400).send("Invalid orderId.");
+    }
+
+    const merchantId = getPayHereMerchantId();
+    const merchantSecret = getPayHereMerchantSecret();
+    if (!merchantId || !merchantSecret) {
+      console.error("PayHere credentials are not configured.");
+      return res.status(500).send("Payment gateway configuration error.");
+    }
+
+    const checkoutDoc = await db.collection("subscription_checkouts").doc(orderId).get();
+    if (!checkoutDoc.exists) {
+      return res.status(404).send("Checkout session not found.");
+    }
+
+    const cData = checkoutDoc.data();
+    if (cData.status === "completed" || cData.activatedAt) {
+      return res.redirect("https://pospodda.app/");
+    }
+
+    const amountFormatted = cData.amountFormatted || (Number(cData.amountCents || 0) / 100).toFixed(2);
+    const currency = cData.currency || "LKR";
+    const hash = generatePayHereCheckoutHash({
+      merchantId,
+      orderId,
+      amountFormatted,
+      currency,
+      merchantSecret,
+    });
+
+    const fullName = String(cData.customerName || "Valued Merchant").trim();
+    const nameParts = fullName.split(/\s+/);
+    const firstName = nameParts[0] || "Merchant";
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "User";
+
+    const notifyUrl = `${getFunctionsBaseUrl()}/paymentsWebhook`;
+    const payhereUrl = getPayHereCheckoutEndpoint();
+
+    const fields = {
+      merchant_id: merchantId,
+      return_url: "https://pospodda.app/",
+      cancel_url: "https://pospodda.app/",
+      notify_url: notifyUrl,
+      order_id: orderId,
+      items: cData.itemDescription || "POS Podda Subscription",
+      currency,
+      amount: amountFormatted,
+      first_name: firstName,
+      last_name: lastName,
+      email: cData.customerEmail || "billing@pospodda.lk",
+      phone: cData.customerPhone || "0770000000",
+      address: "303, Godagama Road",
+      city: "Athurugiriya",
+      country: "Sri Lanka",
+      hash,
+    };
+
+    const hiddenInputs = Object.entries(fields)
+      .map(([k, v]) => `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(v)}" />`)
+      .join("\n      ");
+
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    return res.status(200).send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Redirecting to PayHere...</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0E0E10; color: #FFFFFF; text-align: center; }
+    .box { max-width: 360px; padding: 28px; background: #1C1C1E; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); }
+    button { margin-top: 16px; padding: 12px 20px; border: none; border-radius: 10px; background: #4F46E5; color: #FFFFFF; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Redirecting to PayHere</h2>
+    <p>Please wait while we connect you securely to PayHere Checkout...</p>
+    <form id="payhere_form" method="post" action="${escapeHtml(payhereUrl)}">
+      ${hiddenInputs}
+      <noscript><button type="submit">Proceed to PayHere</button></noscript>
+    </form>
+  </div>
+  <script>document.getElementById('payhere_form').submit();</script>
+</body>
+</html>`);
   }
-  if (requestedPaymentId !== undefined && (typeof requestedPaymentId !== "string" || !requestedPaymentId)) {
-    throw new HttpsError("invalid-argument", "The payment ID is invalid.");
+);
+
+/**
+ * Webhook: paymentsWebhook
+ * Asynchronous notify_url callback called by PayHere when a payment completes.
+ */
+exports.paymentsWebhook = onRequest(
+  { cors: false, secrets: [payhereMerchantSecret] },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      return res.status(405).send("Method Not Allowed");
+    }
+
+    try {
+      const configuredMerchantId = getPayHereMerchantId();
+      const merchantSecret = getPayHereMerchantSecret();
+      if (!configuredMerchantId || !merchantSecret) {
+        console.error("PayHere credentials are not configured.");
+        return res.status(500).json({ error: "Server configuration error" });
+      }
+
+      const body = req.body || {};
+      const merchantId = String(body.merchant_id || "").trim();
+      const orderId = String(body.order_id || "").trim();
+      const paymentId = body.payment_id ? String(body.payment_id).trim() : null;
+      const payhereAmount = String(body.payhere_amount || "").trim();
+      const payhereCurrency = String(body.payhere_currency || "").trim();
+      const statusCode = String(body.status_code ?? "").trim();
+      const md5sig = String(body.md5sig || "").trim();
+
+      if (merchantId !== configuredMerchantId) {
+        console.error("Unauthorized PayHere webhook: merchant_id mismatch");
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
+      const validSig = verifyPayHereNotifySig({
+        merchantId,
+        orderId,
+        payhereAmount,
+        payhereCurrency,
+        statusCode,
+        md5sig,
+        merchantSecret,
+      });
+
+      if (!validSig) {
+        console.error("Unauthorized PayHere webhook: invalid md5sig");
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
+      if (!orderId || orderId.includes("/")) {
+        return res.status(400).json({ error: "Invalid order_id" });
+      }
+
+      const checkoutRef = db.collection("subscription_checkouts").doc(orderId);
+      const checkoutDoc = await checkoutRef.get();
+      if (!checkoutDoc.exists) {
+        console.warn("PayHere webhook: checkout not found", { orderId });
+        return res.status(200).json({ received: true, ignored: "checkout_not_found" });
+      }
+
+      const cData = checkoutDoc.data();
+
+      if (statusCode === "2") {
+        const expectedAmount = cData.amountFormatted || (Number(cData.amountCents || 0) / 100).toFixed(2);
+        const receivedAmount = Number(payhereAmount).toFixed(2);
+        if (payhereCurrency.toUpperCase() !== (cData.currency || "LKR") || receivedAmount !== expectedAmount) {
+          console.error("PayHere webhook amount/currency mismatch", { expectedAmount, receivedAmount, payhereCurrency });
+          return res.status(400).json({ error: "Amount or currency mismatch" });
+        }
+
+        const uid = cData.userId;
+        if (!uid) {
+          return res.status(200).json({ received: true, ignored: "no_user_id" });
+        }
+
+        const tier = (cData.tier || "plus").toLowerCase();
+        const cycleKey = (cData.cycleKey || "monthly").toLowerCase();
+        const durationDays = Number(cData.durationDays) || 30;
+        const userRef = db.collection("users").doc(uid);
+
+        await db.runTransaction(async (transaction) => {
+          const freshCheckout = await transaction.get(checkoutRef);
+          if (!freshCheckout.exists) return;
+
+          const freshData = freshCheckout.data();
+          if (freshData.status === "completed" || freshData.activatedAt) return;
+
+          const freshUser = await transaction.get(userRef);
+          const newExpiry = expiryFromUserData(freshUser.exists ? freshUser.data() : {}, durationDays);
+
+          transaction.update(checkoutRef, {
+            paymentId: paymentId || freshData.paymentId || null,
+            status: "completed",
+            paymentStatus: "succeeded",
+            activatedAt: FieldValue.serverTimestamp(),
+          });
+
+          transaction.update(userRef, {
+            plan: tier,
+            currentPlan: tier,
+            subscriptionStatus: "active",
+            billingCycle: cycleKey,
+            expiryDate: Timestamp.fromDate(newExpiry),
+          });
+        });
+
+        console.log(`Successfully upgraded user ${uid} to ${tier} via PayHere webhook.`);
+      } else if (statusCode === "-1" || statusCode === "-2") {
+        if (cData.status !== "completed" && !cData.activatedAt) {
+          await checkoutRef.update({
+            status: statusCode === "-1" ? "canceled" : "failed",
+            paymentStatus: statusCode === "-1" ? "canceled" : "failed",
+            paymentId: paymentId || cData.paymentId || null,
+          });
+        }
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (error) {
+      console.error("PayHere webhook processing failed:", error.message);
+      return res.status(500).json({ error: "Payment event processing failed" });
+    }
+  }
+);
+
+/**
+ * Callable Function: verifyPaymentSession
+ * Checks server-side PayHere webhook confirmation status in Firestore for the authenticated owner.
+ */
+exports.verifyPaymentSession = onCall({ cors: true }, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "You must be logged in to verify subscription payment.");
   }
 
-  const uid = request.auth.uid;
-  if (request.auth.token.email_verified !== true) {
-    throw new HttpsError("permission-denied", "Verify your account email before activating a subscription.");
-  }
-  await requireActiveOwner(uid);
-  const checkoutRef = db.collection("subscription_checkouts").doc(checkoutId);
-  const checkoutSnapshot = await checkoutRef.get();
-  if (!checkoutSnapshot.exists) throw new HttpsError("not-found", "No recorded checkout was found.");
-  const checkoutData = checkoutSnapshot.data();
-  if (checkoutData.userId !== uid || checkoutData.checkoutId !== checkoutId) {
-    throw new HttpsError("permission-denied", "This checkout does not belong to the authenticated shop owner.");
+  const { paymentId, checkoutId } = request.data || {};
+  const cleanCheckoutId = typeof checkoutId === "string" ? checkoutId.trim() : null;
+  const cleanPaymentId = typeof paymentId === "string" ? paymentId.trim() : null;
+
+  if (!cleanCheckoutId && !cleanPaymentId) {
+    throw new HttpsError("invalid-argument", "Either 'paymentId' or 'checkoutId' must be provided.");
   }
 
-  if (checkoutData.status === "completed" || checkoutData.activatedAt) {
-    const ownerSnapshot = await db.collection("users").doc(uid).get();
-    const expiry = ownerSnapshot.data()?.expiryDate;
+  const callerUid = request.auth.uid;
+  let checkoutDoc = null;
+
+  if (cleanCheckoutId) {
+    checkoutDoc = await db.collection("subscription_checkouts").doc(cleanCheckoutId).get();
+  } else if (cleanPaymentId) {
+    const snap = await db.collection("subscription_checkouts")
+      .where("paymentId", "==", cleanPaymentId)
+      .limit(1)
+      .get();
+    if (!snap.empty) checkoutDoc = snap.docs[0];
+  }
+
+  if (!checkoutDoc || !checkoutDoc.exists) {
+    throw new HttpsError("not-found", "No valid checkout session record was found.");
+  }
+
+  const cData = checkoutDoc.data();
+  if (!cData.userId || cData.userId !== callerUid) {
+    throw new HttpsError("permission-denied", "Unauthorized: checkout session does not belong to this user.");
+  }
+
+  if (cData.status === "completed" || cData.activatedAt) {
+    const userDoc = await db.collection("users").doc(callerUid).get();
+    const userData = userDoc.exists ? userDoc.data() : {};
     return {
       success: true,
       status: "succeeded",
-      tier: checkoutData.tier,
-      cycleKey: checkoutData.cycleKey,
+      tier: cData.tier,
+      cycleKey: cData.cycleKey,
       alreadyActivated: true,
-      expiryDate: expiry && typeof expiry.toDate === "function" ? expiry.toDate().toISOString() : null,
+      expiryDate: userData.expiryDate ? userData.expiryDate.toDate().toISOString() : null,
     };
   }
 
-  let terms;
-  try {
-    terms = getCheckoutTerms(checkoutData);
-  } catch (error) {
-    console.error("Recorded checkout failed validation:", error.message);
-    throw new HttpsError("failed-precondition", "The recorded subscription checkout is invalid.");
-  }
-
-  const secretKey = paymentApiKey();
-  if (!secretKey) throw new HttpsError("failed-precondition", "The payment provider is not configured on the server.");
-  const effectivePaymentId = await resolvePaymentId(checkoutId, checkoutData, requestedPaymentId, secretKey);
-  if (!effectivePaymentId) return { success: false, status: checkoutData.status || "pending" };
-
-  const paymentData = await fetchGatewayPayment(effectivePaymentId, secretKey);
-  if (!validatePayment(paymentData, checkoutData, effectivePaymentId)) {
-    return { success: false, status: paymentData.status || "pending" };
-  }
-
-  const ownerRef = db.collection("users").doc(uid);
-  const activation = await db.runTransaction(async (transaction) => {
-    const freshCheckoutSnapshot = await transaction.get(checkoutRef);
-    const ownerSnapshot = await transaction.get(ownerRef);
-    if (!freshCheckoutSnapshot.exists || !ownerSnapshot.exists) {
-      throw new HttpsError("failed-precondition", "The shop owner or recorded checkout is missing.");
-    }
-    const freshCheckout = freshCheckoutSnapshot.data();
-    const owner = ownerSnapshot.data();
-    if (freshCheckout.userId !== uid || freshCheckout.checkoutId !== checkoutId) {
-      throw new HttpsError("permission-denied", "This checkout does not belong to the authenticated shop owner.");
-    }
-    if (freshCheckout.status === "completed" || freshCheckout.activatedAt) {
-      return { alreadyActivated: true, expiryDate: owner.expiryDate || null };
-    }
-    if (owner.role !== "owner" || owner.shopId !== uid || owner.isActive === false || owner.isDeleted === true) {
-      throw new HttpsError("permission-denied", "Only the active shop owner may receive this subscription.");
-    }
-    if (freshCheckout.paymentId && freshCheckout.paymentId !== effectivePaymentId) {
-      throw new HttpsError("permission-denied", "The provider payment ID no longer matches this checkout.");
-    }
-    validatePayment(paymentData, freshCheckout, effectivePaymentId);
-    const freshTerms = getCheckoutTerms(freshCheckout);
-    const newExpiry = expiryFromUserData(owner, freshTerms.durationDays);
-
-    transaction.update(checkoutRef, {
-      paymentId: effectivePaymentId,
-      status: "completed",
-      paymentStatus: "succeeded",
-      verifiedAmountCents: paymentData.amountCents,
-      activatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    transaction.update(ownerRef, {
-      plan: freshTerms.tier,
-      currentPlan: freshTerms.tier,
-      subscriptionStatus: "active",
-      billingCycle: freshTerms.cycleKey,
-      expiryDate: admin.firestore.Timestamp.fromDate(newExpiry),
-    });
-    return { alreadyActivated: false, expiryDate: newExpiry };
-  });
-
-  const expiryDate = activation.expiryDate && typeof activation.expiryDate.toDate === "function"
-    ? activation.expiryDate.toDate().toISOString()
-    : activation.expiryDate?.toISOString?.() || null;
   return {
-    success: true,
-    status: "succeeded",
-    tier: terms.tier,
-    cycleKey: terms.cycleKey,
-    alreadyActivated: activation.alreadyActivated,
-    expiryDate,
+    success: false,
+    status: cData.status || "pending",
   };
 });
 
-exports.setEmployeePassword = onCall({ cors: true }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "You must be logged in to reset an employee password.");
-  if (request.auth.token.email_verified !== true) throw new HttpsError("permission-denied", "Verify your account email first.");
-  const { employeeUid, newPassword } = request.data || {};
-  if (typeof employeeUid !== "string" || !employeeUid || typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 1024) {
-    throw new HttpsError("invalid-argument", "A valid employee ID and password of at least 6 characters are required.");
-  }
-
-  const ownerUid = request.auth.uid;
-  const { data: owner } = await requireActiveOwner(ownerUid);
-  if (owner.shopId !== ownerUid) throw new HttpsError("permission-denied", "Only the shop owner may reset employee passwords.");
-
-  const employeeSnapshot = await db.collection("users").doc(employeeUid).get();
-  if (!employeeSnapshot.exists) throw new HttpsError("not-found", "Employee profile was not found.");
-  const employee = employeeSnapshot.data();
-  if (employee.shopId !== ownerUid || employee.role === "owner" || employee.isActive === false || employee.isDeleted === true) {
-    throw new HttpsError("permission-denied", "The selected account is not an active employee of this shop.");
-  }
-
-  await admin.auth().updateUser(employeeUid, { password: newPassword });
-  return { success: true };
-});
-
-exports.cleanupLegacyEmployeePasswords = onCall({ cors: true }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "You must be logged in to clean up employee credentials.");
-  if (request.auth.token.email_verified !== true) throw new HttpsError("permission-denied", "Verify your account email first.");
-
-  const ownerUid = request.auth.uid;
-  await requireActiveOwner(ownerUid);
-  const employees = await db.collection("users").where("shopId", "==", ownerUid).get();
-  let batch = db.batch();
-  let pendingWrites = 0;
-  let removedCount = 0;
-
-  for (const employeeDoc of employees.docs) {
-    if (!Object.prototype.hasOwnProperty.call(employeeDoc.data(), "storedPassword")) continue;
-    batch.update(employeeDoc.ref, { storedPassword: admin.firestore.FieldValue.delete() });
-    pendingWrites += 1;
-    removedCount += 1;
-    if (pendingWrites === 450) {
-      await batch.commit();
-      batch = db.batch();
-      pendingWrites = 0;
-    }
-  }
-  if (pendingWrites > 0) await batch.commit();
-  return { removedCount };
-});
-
-exports.paymentsWebhook = onRequest({ secrets: [paymentsApiSecret, paymentsWebhookSecret] }, async (req, res) => {
-  if (req.method !== "POST") return res.status(405).send("Method Not Allowed");
-
-  // Require a dedicated webhook secret; never reuse the Payments.lk API credential.
-  const webhookSecret = paymentsWebhookSecret.value() || process.env.PAYMENTS_LK_WEBHOOK_SECRET || "";
-  if (!webhookSecret) {
-    console.error("Payments.lk webhook secret is not configured.");
-    return res.status(500).json({ error: "Webhook configuration error" });
-  }
-  const signatureHeader = req.headers["payments-signature"];
-  if (!verifyPaymentsSignature(webhookSecret, signatureHeader, req.rawBody)) {
-    return res.status(401).json({ error: "Authentication required" });
-  }
-
-  let payment;
-  try {
-    payment = parsePaymentsLkEvent(req.body);
-  } catch (error) {
-    console.error("Payments.lk webhook payload is invalid:", error.message);
-    return res.status(400).json({ error: "Invalid payment event" });
-  }
-  if (!payment) return res.status(200).json({ received: true });
-
-  try {
-    const checkoutId = payment.checkoutId;
-    const paymentId = payment.id;
-    const reference = payment.reference;
-    if (!paymentId) return res.status(400).json({ error: "Payment ID is required" });
-
-    let checkoutSnapshot = null;
-    if (checkoutId) {
-      checkoutSnapshot = await db.collection("subscription_checkouts").doc(checkoutId).get();
-    }
-    if (!checkoutSnapshot || !checkoutSnapshot.exists) {
-      if (paymentId) {
-        const matches = await db.collection("subscription_checkouts").where("paymentId", "==", paymentId).limit(2).get();
-        if (matches.size === 1) checkoutSnapshot = matches.docs[0];
-        if (matches.size > 1) return res.status(500).json({ error: "Ambiguous checkout mapping" });
-      }
-      if ((!checkoutSnapshot || !checkoutSnapshot.exists) && reference) {
-        const matches = await db.collection("subscription_checkouts").where("reference", "==", reference).limit(2).get();
-        if (matches.size === 1) checkoutSnapshot = matches.docs[0];
-        if (matches.size > 1) return res.status(500).json({ error: "Ambiguous checkout mapping" });
-      }
-    }
-    if (!checkoutSnapshot || !checkoutSnapshot.exists) {
-      if (reference.startsWith("sub_")) {
-        console.error("No recorded checkout maps to a POS Podda subscription payment.");
-        return res.status(500).json({ error: "Subscription checkout mapping is unavailable" });
-      }
-      console.warn("Ignoring authenticated payment event without a recorded checkout.");
-      return res.status(200).json({ received: true, ignored: true });
-    }
-
-    const checkoutData = checkoutSnapshot.data();
-    if (checkoutData.checkoutId !== checkoutSnapshot.id || (checkoutId && checkoutId !== checkoutSnapshot.id)) {
-      return res.status(500).json({ error: "Checkout mapping mismatch" });
-    }
-    if (checkoutData.paymentId && checkoutData.paymentId !== paymentId) {
-      return res.status(500).json({ error: "Payment ID does not match checkout" });
-    }
-    if (reference && reference !== checkoutData.reference) {
-      return res.status(500).json({ error: "Payment reference does not match checkout" });
-    }
-    if (payment.checkoutId && payment.checkoutId !== checkoutSnapshot.id) {
-      return res.status(500).json({ error: "Provider checkout ID does not match" });
-    }
-    if (checkoutData.status === "completed" || checkoutData.activatedAt) {
-      return res.status(200).json({ received: true, alreadyActivated: true });
-    }
-
-    getCheckoutTerms(checkoutData);
-    const secretKey = paymentApiKey();
-    if (!secretKey) {
-      console.error("Payments.lk API credential is not configured.");
-      return res.status(500).json({ error: "Payment verification configuration error" });
-    }
-    const paymentData = await fetchGatewayPayment(paymentId, secretKey);
-    const isVerified = assertPaymentMatchesCheckout(paymentData, checkoutData, paymentId);
-    if (!isVerified) return res.status(503).json({ error: "Payment verification is not yet consistent" });
-
-    const uid = checkoutData.userId;
-    const ownerRef = db.collection("users").doc(uid);
-    const checkoutRef = checkoutSnapshot.ref;
-    const result = await db.runTransaction(async (transaction) => {
-      const freshCheckoutSnapshot = await transaction.get(checkoutRef);
-      const ownerSnapshot = await transaction.get(ownerRef);
-      if (!freshCheckoutSnapshot.exists || !ownerSnapshot.exists) return { ignored: true };
-      const freshCheckout = freshCheckoutSnapshot.data();
-      const owner = ownerSnapshot.data();
-      if (freshCheckout.checkoutId !== checkoutSnapshot.id || freshCheckout.userId !== uid) return { ignored: true };
-      if (freshCheckout.status === "completed" || freshCheckout.activatedAt) return { alreadyActivated: true };
-      if (freshCheckout.paymentId && freshCheckout.paymentId !== paymentId) return { ignored: true };
-      if (owner.role !== "owner" || owner.shopId !== uid || owner.isActive === false || owner.isDeleted === true) return { ignored: true };
-
-      const terms = getCheckoutTerms(freshCheckout);
-      if (!assertPaymentMatchesCheckout(paymentData, freshCheckout, paymentId)) return { pending: true };
-      const newExpiry = expiryFromUserData(owner, terms.durationDays);
-      transaction.update(checkoutRef, {
-        paymentId,
-        status: "completed",
-        paymentStatus: "succeeded",
-        verifiedAmountCents: paymentData.amountCents,
-        activatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      transaction.update(ownerRef, {
-        plan: terms.tier,
-        currentPlan: terms.tier,
-        subscriptionStatus: "active",
-        billingCycle: terms.cycleKey,
-        expiryDate: admin.firestore.Timestamp.fromDate(newExpiry),
-      });
-      return { activated: true };
-    });
-
-    if (result.ignored) {
-      console.warn("Ignoring a paid checkout for a missing, inactive, or mismatched owner.");
-      return res.status(200).json({ received: true, ignored: true });
-    }
-    return res.status(200).json({ received: true, alreadyActivated: result.alreadyActivated === true, pending: result.pending === true });
-  } catch (error) {
-    console.error("Payments webhook processing failed; allowing provider retry:", error.message);
-    return res.status(500).json({ error: "Payment event processing failed" });
-  }
-});
+// Export pure helpers for unit testing
+exports._payhereHelpers = {
+  md5Upper,
+  generatePayHereCheckoutHash,
+  verifyPayHereNotifySig,
+  escapeHtml,
+};

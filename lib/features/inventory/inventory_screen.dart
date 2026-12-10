@@ -19,6 +19,7 @@ import 'package:sme_buddy/features/inventory/simple_scanner_screen.dart'; // Add
 import 'package:sme_buddy/features/inventory/services/barcode_lookup_service.dart';
 import 'package:sme_buddy/features/inventory/sri_lanka_catalog_sheet.dart';
 import 'package:sme_buddy/features/inventory/barcode_print_screen.dart';
+import 'package:sme_buddy/features/inventory/stock_adjustments_screen.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
   const InventoryScreen({super.key});
@@ -226,9 +227,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   isDark: isDark,
                   icon: Icons.receipt_long,
                   iconColor: const Color(0xFF06B6D4),
-                  title: "GRN Inward Stocking",
-                  subtitle: "Receive stock shipments from suppliers and update cost prices",
-                  badgeText: "ERP",
+                  title: "Receive Stock (GRN)",
+                  subtitle: "Add new stock from suppliers & update cost prices",
                   onTap: () {
                     Navigator.pop(ctx);
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const GRNHistoryScreen()));
@@ -240,8 +240,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   isDark: isDark,
                   icon: Icons.business_outlined,
                   iconColor: const Color(0xFF6366F1),
-                  title: "Suppliers Directory",
-                  subtitle: "View vendor contacts, outstanding payables, and order history",
+                  title: "Suppliers",
+                  subtitle: "Manage supplier contacts & payment history",
                   onTap: () {
                     Navigator.pop(ctx);
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const SuppliersScreen()));
@@ -253,8 +253,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   isDark: isDark,
                   icon: Icons.label_outlined,
                   iconColor: const Color(0xFFF59E0B),
-                  title: "Barcode Stickers",
-                  subtitle: "Generate and print thermal barcode labels for items and shelves",
+                  title: "Print Barcodes",
+                  subtitle: "Generate & print price/barcode stickers",
                   onTap: () {
                     Navigator.pop(ctx);
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const BarcodePrintScreen()));
@@ -271,6 +271,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   onTap: () {
                     Navigator.pop(ctx);
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const BreakBulkScreen()));
+                  },
+                ),
+                const SizedBox(height: 10),
+                _buildToolItem(
+                  context: ctx,
+                  isDark: isDark,
+                  icon: Icons.fact_check_outlined,
+                  iconColor: const Color(0xFFEF4444),
+                  title: "Stock Adjustments & Expiry",
+                  subtitle: "Log damaged/expired stock, stocktakes & view expiring batches",
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const StockAdjustmentsScreen()));
                   },
                 ),
                 const SizedBox(height: 10),
@@ -490,7 +503,60 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 ),
               ),
             ),
-            
+
+            // Expiring Soon Alert Banner
+            ref.watch(expiringBatchesProvider).maybeWhen(
+                  data: (expiring) {
+                    if (expiring.isEmpty) return const SizedBox.shrink();
+                    final expiredCount = expiring.where((e) => e.isExpired).length;
+                    final soonCount = expiring.length - expiredCount;
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: InkWell(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const StockAdjustmentsScreen(initialTab: 1)),
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: (expiredCount > 0 ? Colors.redAccent : Colors.amber).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: (expiredCount > 0 ? Colors.redAccent : Colors.amber).withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                color: expiredCount > 0 ? Colors.redAccent : Colors.amber.shade700,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  expiredCount > 0
+                                      ? "$expiredCount expired & $soonCount expiring soon — tap to review"
+                                      : "$soonCount batch${soonCount == 1 ? '' : 'es'} expiring within 30 days — tap to review",
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white : const Color(0xFF111827),
+                                  ),
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right, size: 18),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  orElse: () => const SizedBox.shrink(),
+                ),
+
             Expanded(
               child: productsAsync.when(
                 loading: () => GridView.builder(

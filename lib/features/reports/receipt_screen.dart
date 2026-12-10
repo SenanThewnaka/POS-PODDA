@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:sme_buddy/features/reports/sale_model.dart';
 import 'package:sme_buddy/features/reports/sales_repository.dart';
+import 'package:sme_buddy/features/reports/profit_repository.dart';
+import 'package:sme_buddy/features/reports/reports_screen.dart';
 import 'package:sme_buddy/features/settings/printer_settings_service.dart';
 import 'package:sme_buddy/features/settings/printer_settings_screen.dart';
 import 'package:sme_buddy/features/users/user_repository.dart';
@@ -63,6 +65,305 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         Navigator.pop(context);
       }
     }
+  }
+
+  void _showVoidOrReturnDialog(BuildContext context) {
+    bool isFullVoid = false;
+    bool restockItems = true;
+    String selectedReason = 'Customer Return';
+    final customReasonCtrl = TextEditingController();
+    bool isProcessing = false;
+
+    final Map<String, double> returnQtys = {
+      for (final item in _currentSale.items) item.productId: 0.0,
+    };
+
+    const reasons = [
+      'Customer Return',
+      'Wrong Item',
+      'Damaged',
+      'Price Error',
+      'Other',
+    ];
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final surfaceColor = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+          final subSurfaceColor = isDark ? const Color(0xFF141416) : const Color(0xFFF3F4F6);
+
+          double previewRefund = 0.0;
+          if (isFullVoid) {
+            previewRefund = _currentSale.netAmount;
+          } else {
+            for (final item in _currentSale.items) {
+              previewRefund += (returnQtys[item.productId] ?? 0.0) * item.unitPrice;
+            }
+            previewRefund = previewRefund.clamp(0.0, _currentSale.netAmount);
+          }
+
+          return AlertDialog(
+            backgroundColor: surfaceColor,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.assignment_return_outlined, color: Colors.redAccent),
+                SizedBox(width: 8),
+                Text("Return / Void Bill", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Segmented Toggle: Partial Return vs Full Void
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: subSurfaceColor,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setDialogState(() => isFullVoid = false),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: !isFullVoid ? const Color(0xFF6366F1) : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  "Partial Return",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: !isFullVoid ? Colors.white : (isDark ? Colors.white70 : Colors.black54),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setDialogState(() => isFullVoid = true),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: isFullVoid ? Colors.redAccent : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  "Full Void",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: isFullVoid ? Colors.white : (isDark ? Colors.white70 : Colors.black54),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    if (!isFullVoid) ...[
+                      Text(
+                        "Select quantities to return:",
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ..._currentSale.items.map((item) {
+                        final alreadyRet = _currentSale.returnedQuantityFor(item.productId);
+                        final maxRet = (item.quantity - alreadyRet).clamp(0.0, double.infinity);
+                        final currRet = returnQtys[item.productId] ?? 0.0;
+                        final step = (maxRet % 1 == 0) ? 1.0 : 0.5;
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: subSurfaceColor,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.productName,
+                                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      "Avail: ${maxRet % 1 == 0 ? maxRet.toInt() : maxRet.toStringAsFixed(2)} • Rs. ${item.unitPrice.toStringAsFixed(2)}",
+                                      style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.black54),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.remove_circle_outline, size: 20),
+                                onPressed: currRet <= 0
+                                    ? null
+                                    : () => setDialogState(() {
+                                          returnQtys[item.productId] = (currRet - step).clamp(0.0, maxRet);
+                                        }),
+                              ),
+                              Text(
+                                currRet % 1 == 0 ? currRet.toInt().toString() : currRet.toStringAsFixed(2),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.add_circle_outline, size: 20),
+                                onPressed: currRet >= maxRet
+                                    ? null
+                                    : () => setDialogState(() {
+                                          returnQtys[item.productId] = (currRet + step).clamp(0.0, maxRet);
+                                        }),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 8),
+                    ],
+
+                    Text(
+                      "Reason:",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: reasons.map((r) {
+                        final selected = selectedReason == r;
+                        return ChoiceChip(
+                          label: Text(r, style: const TextStyle(fontSize: 12)),
+                          selected: selected,
+                          onSelected: (_) => setDialogState(() => selectedReason = r),
+                        );
+                      }).toList(),
+                    ),
+                    if (selectedReason == 'Other') ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: customReasonCtrl,
+                        decoration: const InputDecoration(
+                          labelText: "Specify reason",
+                          hintText: "Enter reason for return/void",
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text("Restock returned items to inventory", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      value: restockItems,
+                      onChanged: (v) => setDialogState(() => restockItems = v),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text("Refund Amount:", style: TextStyle(fontWeight: FontWeight.bold)),
+                          Text(
+                            "Rs. ${previewRefund.toStringAsFixed(2)}",
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.redAccent),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isProcessing ? null : () => Navigator.pop(dialogCtx),
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+                onPressed: (isProcessing || previewRefund <= 0)
+                    ? null
+                    : () async {
+                        final reasonText = selectedReason == 'Other'
+                            ? (customReasonCtrl.text.trim().isEmpty ? 'Other' : customReasonCtrl.text.trim())
+                            : selectedReason;
+
+                        setDialogState(() => isProcessing = true);
+                        try {
+                          final updatedSale = await ref.read(salesRepositoryProvider).voidOrReturnSale(
+                                sale: _currentSale,
+                                returnQuantities: returnQtys,
+                                reason: reasonText,
+                                isFullVoid: isFullVoid,
+                                restockItems: restockItems,
+                              );
+                          if (mounted) {
+                            setState(() => _currentSale = updatedSale);
+                            ref.invalidate(pagedSalesProvider);
+                            ref.invalidate(salesSummaryProvider);
+                            ref.invalidate(profitSummaryProvider);
+                            Navigator.pop(dialogCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  isFullVoid
+                                      ? "Bill voided & Rs. ${previewRefund.toStringAsFixed(2)} reversed."
+                                      : "Return processed for Rs. ${previewRefund.toStringAsFixed(2)}.",
+                                ),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() => isProcessing = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent),
+                            );
+                          }
+                        }
+                      },
+                child: isProcessing
+                    ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Text(isFullVoid ? "Confirm Void" : "Confirm Return"),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   void _showEditCashDialog(BuildContext context) {
@@ -223,7 +524,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   @override
   Widget build(BuildContext context) {
     final sale = _currentSale;
-    final user = ref.watch(shopOwnerProfileProvider).value ?? ref.watch(userProfileProvider).value;
+    final currentUser = ref.watch(userProfileProvider).value;
+    final user = ref.watch(shopOwnerProfileProvider).value ?? currentUser;
     final printerSettings = ref.watch(printerSettingsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isDesktopOrTablet = context.isTabletOrDesktop;
@@ -251,6 +553,20 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
           centerTitle: true,
           automaticallyImplyLeading: false,
           actions: [
+            if (!_currentSale.isVoided &&
+                currentUser != null &&
+                (currentUser.role == 'owner' || currentUser.uid == currentUser.shopId))
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: TextButton.icon(
+                  onPressed: () => _showVoidOrReturnDialog(context),
+                  icon: const Icon(Icons.assignment_return_outlined, size: 18, color: Colors.redAccent),
+                  label: const Text(
+                    "Return / Void",
+                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                ),
+              ),
             IconButton(
               icon: Container(
                 padding: const EdgeInsets.all(8),
@@ -340,6 +656,44 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (sale.isVoided || sale.hasReturns) ...[
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  margin: const EdgeInsets.only(bottom: 16),
+                                  decoration: BoxDecoration(
+                                    color: (sale.isVoided ? Colors.redAccent : Colors.amber).withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: (sale.isVoided ? Colors.redAccent : Colors.amber).withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        sale.isVoided
+                                            ? "VOIDED BILL"
+                                            : "PARTIALLY RETURNED • Refunded Rs. ${sale.refundedAmount.toStringAsFixed(2)}",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: sale.isVoided ? Colors.redAccent : Colors.amber.shade700,
+                                        ),
+                                      ),
+                                      if (sale.voidReason != null && sale.voidReason!.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          "Reason: ${sale.voidReason}${sale.voidedBy != null ? ' • By ${sale.voidedBy}' : ''}",
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: isDark ? Colors.white70 : Colors.black87,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
                               // SUCCESS ICON
                               Container(
                                 width: 72,
