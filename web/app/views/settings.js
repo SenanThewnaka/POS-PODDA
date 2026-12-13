@@ -1,5 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
-import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261213b';
+import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261213n';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -189,7 +189,15 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
     }
 
     q('#pr-test').addEventListener('click', async () => {
-      await printDoc(buildTestDoc(profile));
+      const liveProfile = {
+        ...profile,
+        shopName: container.querySelector('#st-shop').value.trim() || profile.shopName,
+        shopAddress: container.querySelector('#st-addr').value.trim(),
+        shopMobile: container.querySelector('#st-mob').value.trim(),
+        invoiceFooterMessage: container.querySelector('#st-foot').value.trim() || 'Thank you! Come again.',
+        vatNumber: (container.querySelector('#st-vat-num')?.value || '').trim()
+      };
+      await printDoc(buildTestDoc(liveProfile));
       drawPrinting();
     });
   }

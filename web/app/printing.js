@@ -539,10 +539,33 @@ export function buildZReportDoc(profile, sh, toDate) {
 
 export function buildTestDoc(profile) {
   const lines = header(profile, 'PRINTER TEST');
-  lines.push(T('If you can read this, your printer is set up correctly.'));
-  lines.push(R('Item sample x1', '1,000'));
-  lines.push(R('TOTAL (LKR)', '1,000', true));
+  lines.push(R('Anchor Milk 400g x1', '1,080'));
+  lines.push(R('Maliban Marie x1', '130'));
   lines.push(RULE);
-  lines.push(T('POS Podda', { align: 'center' }));
-  return { lines };
+  lines.push(R('TOTAL (LKR)', '1,210', true));
+  lines.push(RULE);
+  lines.push(T(profile.invoiceFooterMessage || 'Thank you! Come again.', { align: 'center' }));
+  return {
+    lines,
+    invoice: {
+      title: 'INVOICE',
+      shopName: profile.shopName || 'POS Podda',
+      address: profile.shopAddress || '',
+      mobile: profile.shopMobile || '',
+      vatNumber: profile.vatNumber || '',
+      number: 'INV-1001',
+      date: new Date().toLocaleString(),
+      payment: 'Cash',
+      items: [
+        { name: 'Anchor Milk 400g', qty: 1, unit: '', price: 1080, total: 1080 },
+        { name: 'Maliban Marie', qty: 1, unit: '', price: 130, total: 130 }
+      ],
+      subtotal: 1210,
+      discount: 0,
+      vatPercentage: 0,
+      vatAmount: 0,
+      total: 1210,
+      footer: profile.invoiceFooterMessage || 'Thank you! Come again.'
+    }
+  };
 }

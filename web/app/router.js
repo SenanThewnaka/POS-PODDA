@@ -50,7 +50,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261213l';
+const V = '20261213n';
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans'];
 const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',
@@ -588,32 +588,55 @@ async function boot() {
       if (sessionUnsub) { sessionUnsub(); sessionUnsub = null; }
       currentProfile = null;
 
-      if (!user) {
-        const mod = await import(`./views/login.js?v=${V}`);
-        mod.renderLogin(appEl, { onThemeToggle: toggleTheme, themeIconHtml });
-        return;
-      }
-
-      const isStaffEmail = (user.email || '').toLowerCase().endsWith('.sme');
-      if (!isStaffEmail && !user.emailVerified) {
-        let isLegacyVerified = false;
-        try {
-          const { db, doc, getDoc } = await getFirestoreModule();
-          const snap = await getDoc(doc(db, 'users', user.uid));
-          if (snap.exists() && snap.data().isVerified === true) isLegacyVerified = true;
-        } catch {}
-        if (!isLegacyVerified) {
-          const mod = await import(`./views/verify.js?v=${V}`);
-          mod.renderVerifyEmail(appEl, {
-            user,
-            onVerified: () => bootVerifiedUser(user, () => signOut(auth)),
-            onSignOut: () => signOut(auth)
-          });
+      try {
+        if (!user) {
+          const mod = await import(`./views/login.js?v=${V}`);
+          mod.renderLogin(appEl, { onThemeToggle: toggleTheme, themeIconHtml });
           return;
         }
-      }
 
-      await bootVerifiedUser(user, () => signOut(auth));
+        const isStaffEmail = (user.email || '').toLowerCase().endsWith('.sme');
+        if (!isStaffEmail && !user.emailVerified) {
+          const createdMs = user.metadata && user.metadata.creationTime ? new Date(user.metadata.creationTime).getTime() : 0;
+          const isBrandNew = createdMs > 0 && (Date.now() - createdMs) < 120000;
+          let isLegacyVerified = false;
+          if (!isBrandNew) {
+            try {
+              const { db, doc, getDoc } = await getFirestoreModule();
+              const snap = await Promise.race([
+                getDoc(doc(db, 'users', user.uid)),
+                new Promise((resolve) => setTimeout(() => resolve(null), 3000))
+              ]);
+              if (snap && snap.exists() && snap.data().isVerified === true) isLegacyVerified = true;
+            } catch {}
+          }
+          if (!isLegacyVerified) {
+            const mod = await import(`./views/verify.js?v=${V}`);
+            currentCleanup = mod.renderVerifyEmail(appEl, {
+              user,
+              onVerified: () => bootVerifiedUser(user, () => signOut(auth)),
+              onSignOut: () => signOut(auth)
+            });
+            return;
+          }
+        }
+
+        await bootVerifiedUser(user, () => signOut(auth));
+      } catch (err) {
+        appEl.innerHTML = `
+          <div class="app-skeleton-wrap">
+            <div class="app-skeleton-card">
+              <div class="alert-err">${(err && err.message ? err.message : 'Could not load your account.').replace(/</g, '&lt;')}</div>
+              <div style="display:flex;gap:8px;justify-content:center;">
+                <button type="button" class="btn btn-primary" onclick="location.reload()">Retry</button>
+                <button type="button" id="err-signout" class="btn btn-ghost">Sign Out</button>
+              </div>
+            </div>
+          </div>
+        `;
+        const so = document.getElementById('err-signout');
+        if (so) so.addEventListener('click', () => signOut(auth));
+      }
     });
   } catch (err) {
     appEl.innerHTML = `

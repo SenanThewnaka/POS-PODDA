@@ -6,6 +6,7 @@ function esc(s) {
 
 export function renderVerifyEmail(container, { user, onVerified, onSignOut }) {
   let cooldownUntil = 0;
+  let stopped = false;
 
   container.innerHTML = `
     <div class="auth-stage view-enter">
@@ -23,7 +24,7 @@ export function renderVerifyEmail(container, { user, onVerified, onSignOut }) {
           <h1 style="font-family:var(--font-display);font-size:24px;margin:0 0 6px;">Verify Your Email Address</h1>
           <p style="margin:0;font-size:13.5px;color:var(--text-muted);line-height:1.55;">
             We sent a verification link to <strong>${esc(user.email || '')}</strong>.<br>
-            Please click the link in your inbox (check Spam too) to unlock POS Podda.
+            Click the link in your inbox (check Spam too) — this screen will continue automatically once verified.
           </p>
         </div>
 
@@ -48,23 +49,41 @@ export function renderVerifyEmail(container, { user, onVerified, onSignOut }) {
     msgEl.firstElementChild.textContent = text;
   }
 
-  container.querySelector('#ver-signout').addEventListener('click', onSignOut);
+  async function checkAndAdvance(isAuto = false) {
+    if (stopped) return;
+    try {
+      await user.reload();
+      if (user.emailVerified) {
+        stopped = true;
+        clearInterval(pollTimer);
+        await user.getIdToken(true);
+        if (onVerified) await onVerified();
+        return;
+      }
+      if (!isAuto) {
+        showMsg('Email not verified yet. Please click the link in your inbox (check Spam too) and try again.');
+      }
+    } catch (err) {
+      if (!isAuto) {
+        showMsg((err && err.message ? err.message : 'Could not verify status.').replace(/Firebase:\s*/i, ''));
+      }
+    }
+  }
+
+  const pollTimer = setInterval(() => { checkAndAdvance(true); }, 4000);
+
+  container.querySelector('#ver-signout').addEventListener('click', () => {
+    stopped = true;
+    clearInterval(pollTimer);
+    onSignOut();
+  });
 
   checkBtn.addEventListener('click', async () => {
     msgEl.innerHTML = '';
     checkBtn.disabled = true;
     checkBtn.textContent = 'Checking...';
-    try {
-      await user.reload();
-      await user.getIdToken(true);
-      if (user.emailVerified) {
-        if (onVerified) await onVerified();
-        return;
-      }
-      showMsg('Email not verified yet. Please click the link in your inbox (check Spam too) and try again.');
-    } catch (err) {
-      showMsg((err && err.message ? err.message : 'Could not verify status.').replace(/Firebase:\s*/i, ''));
-    } finally {
+    await checkAndAdvance(false);
+    if (!stopped) {
       checkBtn.disabled = false;
       checkBtn.textContent = "I've Verified — Continue";
     }
@@ -90,4 +109,9 @@ export function renderVerifyEmail(container, { user, onVerified, onSignOut }) {
       resendBtn.disabled = false;
     }
   });
+
+  return () => {
+    stopped = true;
+    clearInterval(pollTimer);
+  };
 }
