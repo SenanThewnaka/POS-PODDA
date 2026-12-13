@@ -1,12 +1,12 @@
-const CACHE_NAME = 'pospodda-shell-v20261213k';
+const CACHE_NAME = 'pospodda-shell-v20261213l';
 const APP_SHELL = [
   '/app.html',
-  '/app/app.css?v=20261213k',
-  '/landing/styles.css?v=20261213k',
-  '/app/router.js?v=20261213k',
+  '/app/app.css?v=20261213l',
+  '/landing/styles.css?v=20261213l',
+  '/app/router.js?v=20261213l',
   '/app/firebase.js',
-  '/app/printing.js?v=20261213k',
-  '/app/sharing.js?v=20261213k',
+  '/app/printing.js?v=20261213l',
+  '/app/sharing.js?v=20261213l',
   '/app/service_utils.js',
   '/manifest.json',
   '/icons/Icon-192.png',

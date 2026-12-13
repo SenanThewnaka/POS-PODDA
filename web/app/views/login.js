@@ -1,7 +1,11 @@
 import { getAuthModule } from '../firebase.js';
 
 export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
-  let mode = 'signin'; // 'signin' | 'signup'
+  const hash = (window.location.hash || '').toLowerCase();
+  const qs = new URLSearchParams(window.location.search || '');
+  let mode = (hash === '#signup' || qs.get('mode') === 'signup')
+    ? 'signup'
+    : (hash === '#staff-login' || qs.get('mode') === 'staff' ? 'staff' : 'signin');
 
   container.innerHTML = `
     <div class="auth-stage view-enter">
@@ -25,7 +29,7 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
 
         <div class="auth-tabs" role="tablist">
           <button type="button" class="auth-tab active" data-mode="signin">Sign In</button>
-          <button type="button" class="auth-tab" data-mode="signup">Start 14-Day Trial</button>
+          <button type="button" class="auth-tab" data-mode="signup">Sign Up</button>
           <button type="button" class="auth-tab" data-mode="staff">Staff Login</button>
         </div>
 
@@ -50,6 +54,10 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
             <label for="auth-pass">Password</label>
             <input id="auth-pass" class="input" type="password" autocomplete="current-password" required minlength="6" placeholder="Minimum 6 characters">
           </div>
+          <div id="confirm-pass-field" class="field" style="display:none;">
+            <label for="auth-pass2">Confirm Password</label>
+            <input id="auth-pass2" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter password">
+          </div>
           <div id="forgot-row" style="text-align:right;margin:-4px 0 14px;">
             <button type="button" id="forgot-btn" style="background:none;border:none;color:var(--brand-cerulean);font-size:12.5px;font-weight:700;cursor:pointer;">Forgot Password?</button>
           </div>
@@ -62,6 +70,8 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.5-.4-2.2s.2-1.5.4-2.2V6.7H1.2C.4 8.3 0 10.1 0 12s.4 3.7 1.2 5.3l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.7l4 3.1c1-2.9 3.7-5 6.8-5z"/></svg>
           <span>Continue with Google</span>
         </button>
+
+        <div id="auth-switch-prompt" style="margin-top:14px;text-align:center;font-size:13px;"></div>
 
         <p style="margin:18px 0 0;text-align:center;font-size:12px;color:var(--text-muted);line-height:1.7;">
           Protected by Firebase Auth<br>
@@ -88,6 +98,10 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
   const staffFields = container.querySelector('#staff-fields');
   const shopCodeInput = container.querySelector('#auth-shopcode');
   const usernameInput = container.querySelector('#auth-username');
+  const confirmField = container.querySelector('#confirm-pass-field');
+  const confirmInput = container.querySelector('#auth-pass2');
+  const passInput = container.querySelector('#auth-pass');
+  const switchPrompt = container.querySelector('#auth-switch-prompt');
   const orSep = container.querySelector('#auth-or-sep');
   const googleBtn = container.querySelector('#google-btn');
 
@@ -96,29 +110,51 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
     feedback.firstElementChild.textContent = text;
   }
 
-  container.querySelectorAll('.auth-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      container.querySelectorAll('.auth-tab').forEach((t) => t.classList.remove('active'));
-      tab.classList.add('active');
-      mode = tab.dataset.mode;
-      feedback.innerHTML = '';
-      const isStaff = mode === 'staff';
-      emailField.style.display = isStaff ? 'none' : 'flex';
-      emailInput.required = !isStaff;
-      staffFields.style.display = isStaff ? 'block' : 'none';
-      shopCodeInput.required = isStaff;
-      usernameInput.required = isStaff;
-      orSep.style.display = isStaff ? 'none' : 'flex';
-      googleBtn.style.display = isStaff ? 'none' : 'inline-flex';
-      forgotRow.style.display = mode === 'signin' ? 'block' : 'none';
-      submitBtn.textContent = mode === 'signin' ? 'Sign In to Shop' : (mode === 'signup' ? 'Create Free Trial Account' : 'Sign In as Staff');
+  function applyMode(nextMode) {
+    mode = nextMode;
+    container.querySelectorAll('.auth-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.mode === mode);
     });
+    feedback.innerHTML = '';
+    const isStaff = mode === 'staff';
+    const isSignup = mode === 'signup';
+    emailField.style.display = isStaff ? 'none' : 'flex';
+    emailInput.required = !isStaff;
+    staffFields.style.display = isStaff ? 'block' : 'none';
+    shopCodeInput.required = isStaff;
+    usernameInput.required = isStaff;
+    confirmField.style.display = isSignup ? 'flex' : 'none';
+    confirmInput.required = isSignup;
+    passInput.autocomplete = isSignup ? 'new-password' : 'current-password';
+    orSep.style.display = isStaff ? 'none' : 'flex';
+    googleBtn.style.display = isStaff ? 'none' : 'inline-flex';
+    forgotRow.style.display = mode === 'signin' ? 'block' : 'none';
+    submitBtn.textContent = mode === 'signin' ? 'Sign In to Shop' : (isSignup ? 'Create Free 14-Day Trial Account' : 'Sign In as Staff');
+
+    if (mode === 'signin') {
+      switchPrompt.innerHTML = `Don't have an account? <button type="button" id="sw-mode-link" data-to="signup" style="background:none;border:none;color:var(--brand-cerulean);font-weight:700;cursor:pointer;text-decoration:underline;padding:0;">Sign Up Free (14-Day Trial)</button>`;
+    } else if (isSignup) {
+      switchPrompt.innerHTML = `Already have an account? <button type="button" id="sw-mode-link" data-to="signin" style="background:none;border:none;color:var(--brand-cerulean);font-weight:700;cursor:pointer;text-decoration:underline;padding:0;">Sign In</button>`;
+    } else {
+      switchPrompt.innerHTML = `Shop owner? <button type="button" id="sw-mode-link" data-to="signin" style="background:none;border:none;color:var(--brand-cerulean);font-weight:700;cursor:pointer;text-decoration:underline;padding:0;">Sign In</button>`;
+    }
+    const linkBtn = switchPrompt.querySelector('#sw-mode-link');
+    if (linkBtn) linkBtn.addEventListener('click', () => applyMode(linkBtn.dataset.to));
+  }
+
+  container.querySelectorAll('.auth-tab').forEach((tab) => {
+    tab.addEventListener('click', () => applyMode(tab.dataset.mode));
   });
+  applyMode(mode);
 
   container.querySelector('#auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     feedback.innerHTML = '';
-    const pass = container.querySelector('#auth-pass').value;
+    const pass = passInput.value;
+    if (mode === 'signup' && pass !== confirmInput.value) {
+      showMsg('Passwords do not match.');
+      return;
+    }
     submitBtn.disabled = true;
     submitBtn.textContent = mode === 'signup' ? 'Creating account...' : 'Signing in...';
 
@@ -139,7 +175,7 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
       const msg = (err && err.message ? err.message : 'Authentication failed').replace(/Firebase:\s*/i, '');
       showMsg(msg);
       submitBtn.disabled = false;
-      submitBtn.textContent = mode === 'signin' ? 'Sign In to Shop' : (mode === 'signup' ? 'Create Free Trial Account' : 'Sign In as Staff');
+      submitBtn.textContent = mode === 'signin' ? 'Sign In to Shop' : (mode === 'signup' ? 'Create Free 14-Day Trial Account' : 'Sign In as Staff');
     }
   });
 
