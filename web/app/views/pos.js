@@ -1,11 +1,14 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity } from '../service_utils.js';
+import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261213b';
+import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261213b';
+import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-export async function renderPos(container, { profile, navigate }) {
+export async function renderPos(container, { profile, navigate, activeStaff }) {
   const shopId = profile.shopId || profile.uid;
   const { db, collection, query, where, getDocs, limit, onSnapshot, doc, writeBatch, increment, Timestamp } = await getFirestoreModule();
 
@@ -14,6 +17,9 @@ export async function renderPos(container, { profile, navigate }) {
   let searchText = '';
   let typeFilter = 'all'; // 'all' | 'unit' | 'weight' | 'service'
   let payMethod = 'Cash';
+  let scanStream = null;
+  let scanRaf = null;
+  const PARK_KEY = `pospodda_parked_v1_${shopId}`;
   const cart = new Map(); // cartKey -> { key, product, qty, unitPrice, unitCost, unitLabel, notes, linkedStockUsed }
 
   container.innerHTML = `
@@ -24,6 +30,7 @@ export async function renderPos(container, { profile, navigate }) {
           <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">Scan barcode or tap items—supports pieces, kg/L, and services.</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="pos-keys-btn" class="btn btn-soft" title="Keyboard shortcuts (?)">Keys (?)</button>
           <button type="button" id="pos-add-srv-btn" class="btn btn-ghost" style="border-color:var(--brand-cerulean);color:var(--brand-cerulean);">+ Add Service</button>
           <button type="button" id="pos-add-prod-btn" class="btn btn-ghost">+ Add Product</button>
         </div>
@@ -37,8 +44,9 @@ export async function renderPos(container, { profile, navigate }) {
             <button type="button" class="sub-tab js-pf" data-pf="weight">Measured</button>
             <button type="button" class="sub-tab js-pf" data-pf="service">Services</button>
           </div>
-          <div class="pos-search-row">
-            <input id="pos-search" class="input" type="search" placeholder="Search name or scan barcode (press Enter)..." autocomplete="off">
+          <div class="pos-search-row" style="display:flex;gap:8px;align-items:center;">
+            <input id="pos-search" class="input" type="search" placeholder="Search name or scan barcode (press Enter)..." autocomplete="off" style="flex:1;">
+            <button type="button" id="pos-cam-scan" class="btn btn-soft" style="white-space:nowrap;padding:10px 14px;">Scan</button>
           </div>
           <div id="pos-grid" class="pos-product-grid">
             <div class="app-card" style="padding:20px;grid-column:1/-1;">
@@ -49,9 +57,13 @@ export async function renderPos(container, { profile, navigate }) {
         </div>
 
         <aside class="app-card app-card--accent cart-panel">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Current Bill</h2>
-            <button type="button" id="pos-clear-cart" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Clear</button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" id="pos-park-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;">Hold</button>
+              <button type="button" id="pos-parked-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;">Parked (0)</button>
+              <button type="button" id="pos-clear-cart" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;">Clear</button>
+            </div>
           </div>
 
           <div id="pos-cart-items" class="cart-items"></div>
@@ -67,7 +79,7 @@ export async function renderPos(container, { profile, navigate }) {
             <select id="pos-credit-cust" class="input"><option value="">Loading customers...</option></select>
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;">
             <div class="field" style="margin:0;">
               <label for="pos-discount">Discount (LKR)</label>
               <input id="pos-discount" class="input" type="number" min="0" step="1" value="0">
@@ -78,7 +90,21 @@ export async function renderPos(container, { profile, navigate }) {
             </div>
           </div>
 
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
+            <button type="button" class="btn btn-soft js-qcash" data-amt="exact" style="padding:5px 9px;font-size:11.5px;">Exact</button>
+            <button type="button" class="btn btn-soft js-qcash" data-amt="500" style="padding:5px 9px;font-size:11.5px;">500</button>
+            <button type="button" class="btn btn-soft js-qcash" data-amt="1000" style="padding:5px 9px;font-size:11.5px;">1,000</button>
+            <button type="button" class="btn btn-soft js-qcash" data-amt="2000" style="padding:5px 9px;font-size:11.5px;">2,000</button>
+            <button type="button" class="btn btn-soft js-qcash" data-amt="5000" style="padding:5px 9px;font-size:11.5px;">5,000</button>
+          </div>
+
           <div style="border-top:1px dashed var(--border-medium);padding-top:12px;margin-bottom:14px;display:grid;gap:6px;font-size:13.5px;">
+            ${profile.isVatRegistered ? `
+              <div style="display:flex;justify-content:space-between;">
+                <span style="color:var(--text-muted);">VAT (${Number(profile.vatPercentage || 18)}%)</span>
+                <strong id="pos-vat" style="font-family:var(--font-mono);">LKR 0</strong>
+              </div>
+            ` : ''}
             <div style="display:flex;justify-content:space-between;">
               <span style="color:var(--text-muted);">Net Total</span>
               <strong id="pos-net-total" style="font-family:var(--font-display);font-size:20px;color:var(--brand-cerulean);">LKR 0</strong>
@@ -103,13 +129,20 @@ export async function renderPos(container, { profile, navigate }) {
   const gridEl = container.querySelector('#pos-grid');
   const cartEl = container.querySelector('#pos-cart-items');
   const netEl = container.querySelector('#pos-net-total');
+  const vatEl = container.querySelector('#pos-vat');
   const changeEl = container.querySelector('#pos-change');
+  const parkBtn = container.querySelector('#pos-park-btn');
+  const parkedBtn = container.querySelector('#pos-parked-btn');
   const completeBtn = container.querySelector('#pos-complete-btn');
   const discountIn = container.querySelector('#pos-discount');
   const tenderedIn = container.querySelector('#pos-tendered');
   const searchIn = container.querySelector('#pos-search');
   const msgEl = container.querySelector('#pos-checkout-msg');
   const modalHost = container.querySelector('#pos-modal-host');
+  if (profile.role && profile.role !== 'owner' && !(profile.permissions && profile.permissions.CAN_GIVE_DISCOUNT)) {
+    discountIn.disabled = true;
+    discountIn.title = 'Discount permission required';
+  }
 
   function addStandardItem(product, qty = 1, custom = null) {
     const isSrv = isServiceItem(product);
@@ -433,15 +466,32 @@ export async function renderPos(container, { profile, navigate }) {
     });
   }
 
+  function getParkedBills() {
+    try { return JSON.parse(localStorage.getItem(PARK_KEY) || '[]'); } catch { return []; }
+  }
+  function saveParkedBills(list) {
+    try { localStorage.setItem(PARK_KEY, JSON.stringify(list)); } catch {}
+    parkedBtn.textContent = `Parked (${list.length})`;
+  }
+  saveParkedBills(getParkedBills());
+
+  function stopScanner() {
+    if (scanRaf) { cancelAnimationFrame(scanRaf); scanRaf = null; }
+    if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
+  }
+
   function calcTotals() {
     let sub = 0;
     cart.forEach((item) => { sub += Number(item.unitPrice || 0) * item.qty; });
     sub = Math.round(sub * 100) / 100;
     const disc = Math.max(0, Number(discountIn.value || 0));
-    const net = Math.max(0, Math.round((sub - disc) * 100) / 100);
+    const taxable = Math.max(0, sub - disc);
+    const vatRate = profile.isVatRegistered ? Number(profile.vatPercentage || 18) : 0;
+    const vat = profile.isVatRegistered ? Math.round(taxable * (vatRate / 100) * 100) / 100 : 0;
+    const net = Math.round((taxable + vat) * 100) / 100;
     const tendered = Math.max(0, Number(tenderedIn.value || 0));
     const change = tendered > 0 ? Math.max(0, Math.round((tendered - net) * 100) / 100) : 0;
-    return { sub, disc, net, tendered, change };
+    return { sub, disc, vat, vatRate, net, tendered, change };
   }
 
   function renderCart() {
@@ -482,7 +532,8 @@ export async function renderPos(container, { profile, navigate }) {
       completeBtn.disabled = false;
     }
 
-    const { net, change } = calcTotals();
+    const { vat, net, change } = calcTotals();
+    if (vatEl) vatEl.textContent = `LKR ${vat.toLocaleString('en-US')}`;
     netEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
     changeEl.textContent = `LKR ${change.toLocaleString('en-US')}`;
   }
@@ -549,7 +600,7 @@ export async function renderPos(container, { profile, navigate }) {
     renderCart();
   });
 
-  function showReceiptModal(sale) {
+  function showReceiptModal(sale, defaultPhone = '') {
     const itemsHtml = sale.items.map((it) => `
       <div style="display:flex;justify-content:space-between;gap:8px;">
         <span>${esc(it.name)} x${it.quantity}${it.unit === 'kg' || it.unit === 'L' ? it.unit : ''}</span>
@@ -564,41 +615,190 @@ export async function renderPos(container, { profile, navigate }) {
             <div style="text-align:center;font-weight:700;font-size:14px;">${esc(profile.shopName || 'POS Podda')}</div>
             ${profile.shopAddress ? `<div style="text-align:center;font-size:11px;">${esc(profile.shopAddress)}</div>` : ''}
             ${profile.shopMobile ? `<div style="text-align:center;font-size:11px;">Tel: ${esc(profile.shopMobile)}</div>` : ''}
+            ${profile.vatNumber ? `<div style="text-align:center;font-size:11px;">VAT Reg: ${esc(profile.vatNumber)}</div>` : ''}
             <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
             <div>Bill: ${esc(sale.invoiceNumber)} · ${esc(sale.paymentMethod)}</div>
             <div>Date: ${new Date().toLocaleString()}</div>
             <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
             ${itemsHtml}
             <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
+            ${sale.discount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-${sale.discount.toLocaleString('en-US')}</span></div>` : ''}
+            ${sale.vatAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>VAT (${sale.vatPercentage || 18}%)</span><span>${Number(sale.vatAmount).toLocaleString('en-US')}</span></div>` : ''}
             <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;">
               <span>TOTAL</span><span>LKR ${sale.totalAmount.toLocaleString('en-US')}</span>
             </div>
-            ${sale.discount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-${sale.discount.toLocaleString('en-US')}</span></div>` : ''}
             <div style="text-align:center;margin-top:10px;font-size:11px;">${esc(profile.invoiceFooterMessage || 'Thank you! Come again.')}</div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;">
+          <div class="field" style="margin-top:12px;">
+            <label for="rec-phone">Customer Mobile (for WhatsApp / SMS)</label>
+            <input id="rec-phone" class="input" type="tel" value="${esc(defaultPhone)}" placeholder="0771234567 (optional)">
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+            <button type="button" id="rec-wa-btn" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">WhatsApp</button>
+            <button type="button" id="rec-sms-btn" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">SMS</button>
+            <button type="button" id="rec-pdf-btn" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">PDF Bill</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <button type="button" id="rec-print-btn" class="btn btn-primary">Print Receipt</button>
             <button type="button" id="rec-close-btn" class="btn btn-ghost">Done</button>
           </div>
         </div>
       </div>
     `;
-    modalHost.querySelector('#rec-print-btn').addEventListener('click', () => window.print());
+    const getPhone = () => modalHost.querySelector('#rec-phone').value.trim();
+    modalHost.querySelector('#rec-wa-btn').addEventListener('click', () => openWhatsApp(getPhone(), formatSaleText(profile, sale)));
+    modalHost.querySelector('#rec-sms-btn').addEventListener('click', () => openSms(getPhone(), formatSaleText(profile, sale)));
+    modalHost.querySelector('#rec-pdf-btn').addEventListener('click', () => sharePdf(buildSaleDoc(profile, sale), `${sale.invoiceNumber}.pdf`, `${profile.shopName || 'POS Podda'} - ${sale.invoiceNumber}`, formatSaleText(profile, sale)));
+    modalHost.querySelector('#rec-print-btn').addEventListener('click', () => printDoc(buildSaleDoc(profile, sale)));
     modalHost.querySelector('#rec-close-btn').addEventListener('click', () => { modalHost.innerHTML = ''; });
   }
+
+  parkBtn.addEventListener('click', () => {
+    if (cart.size === 0) {
+      if (window.showAppToast) window.showAppToast('Add items to hold a bill.', true);
+      return;
+    }
+    const label = window.prompt('Label for this held bill (optional):', `Bill #${getParkedBills().length + 1}`);
+    if (label === null) return;
+    const list = getParkedBills();
+    list.unshift({
+      id: Date.now().toString(36),
+      label: label.trim() || `Bill #${list.length + 1}`,
+      discount: Number(discountIn.value || 0),
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      items: Array.from(cart.values())
+    });
+    saveParkedBills(list);
+    cart.clear();
+    discountIn.value = '0';
+    tenderedIn.value = '';
+    renderCart();
+    if (window.showAppToast) window.showAppToast('Bill held. Tap Parked to resume anytime.');
+  });
+
+  parkedBtn.addEventListener('click', () => {
+    const list = getParkedBills();
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h2 style="font-family:var(--font-display);font-size:19px;margin:0;">Parked Bills (${list.length})</h2>
+            <button type="button" id="pk-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
+          </div>
+          ${list.length === 0 ? '<p style="color:var(--text-muted);font-size:13px;">No parked bills right now.</p>' : `
+            <div style="display:grid;gap:10px;max-height:55vh;overflow-y:auto;">
+              ${list.map((b, i) => `
+                <div class="app-card" style="padding:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <div>
+                    <div style="font-weight:700;font-size:14px;">${esc(b.label)}</div>
+                    <div style="font-size:12px;color:var(--text-muted);">${b.items.length} item(s) · ${esc(b.createdAt)}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-primary js-pk-res" data-i="${i}" style="padding:7px 12px;font-size:12px;">Resume</button>
+                    <button type="button" class="btn btn-soft js-pk-del" data-i="${i}" style="padding:7px 10px;font-size:12px;color:#DC2626;">Delete</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+    modalHost.querySelector('#pk-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
+    modalHost.querySelectorAll('.js-pk-res').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.i);
+        const cur = getParkedBills();
+        const picked = cur.splice(idx, 1)[0];
+        if (picked) {
+          cart.clear();
+          picked.items.forEach((it) => cart.set(it.key, it));
+          discountIn.value = String(picked.discount || 0);
+          saveParkedBills(cur);
+          renderCart();
+        }
+        modalHost.innerHTML = '';
+      });
+    });
+    modalHost.querySelectorAll('.js-pk-del').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.i);
+        const cur = getParkedBills();
+        cur.splice(idx, 1);
+        saveParkedBills(cur);
+        parkedBtn.click();
+      });
+    });
+  });
+
+  container.querySelector('#pos-cam-scan').addEventListener('click', async () => {
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
+          <h2 style="font-family:var(--font-display);font-size:19px;margin:0 0 8px;">Scan Barcode</h2>
+          <p id="scan-status" style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">Starting camera...</p>
+          <video id="scan-video" playsinline muted style="width:100%;max-height:260px;border-radius:10px;background:#0F172A;object-fit:cover;"></video>
+          <button type="button" id="scan-close" class="btn btn-ghost" style="width:100%;margin-top:12px;">Close</button>
+        </div>
+      </div>
+    `;
+    const closeScan = () => { stopScanner(); modalHost.innerHTML = ''; };
+    modalHost.querySelector('#scan-close').addEventListener('click', closeScan);
+    const statusEl = modalHost.querySelector('#scan-status');
+    const videoEl = modalHost.querySelector('#scan-video');
+
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      statusEl.textContent = 'Camera barcode detection is not supported in this browser. Use Chrome/Android or a USB/Bluetooth scanner.';
+      return;
+    }
+    try {
+      scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      videoEl.srcObject = scanStream;
+      await videoEl.play();
+      statusEl.textContent = 'Point camera at a barcode...';
+      const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code'] });
+      const tick = async () => {
+        if (!scanStream) return;
+        try {
+          const codes = await detector.detect(videoEl);
+          if (codes && codes.length > 0) {
+            const raw = String(codes[0].rawValue || '').trim().toLowerCase();
+            const match = products.find((p) => (p.barcode || '').toLowerCase() === raw);
+            if (match) {
+              closeScan();
+              handleTileTap(match);
+              return;
+            } else {
+              statusEl.textContent = `Scanned "${codes[0].rawValue}" — not found in products.`;
+            }
+          }
+        } catch {}
+        scanRaf = requestAnimationFrame(tick);
+      };
+      scanRaf = requestAnimationFrame(tick);
+    } catch (err) {
+      statusEl.textContent = err && err.message ? err.message : 'Could not access camera.';
+    }
+  });
 
   completeBtn.addEventListener('click', async () => {
     if (cart.size === 0) return;
     msgEl.innerHTML = '';
     completeBtn.disabled = true;
-    completeBtn.textContent = 'Saving Sale...';
+    completeBtn.textContent = 'Checking Shift...';
 
     try {
-      const { sub, disc, net, tendered, change } = calcTotals();
+      const { sub, disc, vat, vatRate, net, tendered, change } = calcTotals();
       const customerId = payMethod === 'Credit' ? creditSel.value : '';
       if (payMethod === 'Credit' && !customerId) {
         throw new Error('Please select a customer for Credit (Naya Potha) sales.');
       }
+
+      const activeShift = await ensureActiveShift({ db, shopId, profile, activeStaff, modalHost, reason: 'completing this sale' });
+      if (!activeShift) {
+        return;
+      }
+      completeBtn.textContent = 'Saving Sale...';
 
       const items = Array.from(cart.values()).map((it) => ({
         productId: it.product.id,
@@ -612,6 +812,7 @@ export async function renderPos(container, { profile, navigate }) {
         total: Math.round(it.unitPrice * it.qty * 100) / 100
       }));
 
+      const nowTs = Timestamp.now();
       const invoiceNumber = 'INV-' + Date.now().toString().slice(-6);
       const batch = writeBatch(db);
       const saleRef = doc(collection(db, 'shops', shopId, 'sales'));
@@ -619,18 +820,25 @@ export async function renderPos(container, { profile, navigate }) {
         id: saleRef.id,
         invoiceNumber,
         shopId,
-        cashierId: profile.uid,
-        cashierName: profile.name || 'Owner',
+        userId: profile.uid,
+        cashierId: activeStaff ? activeStaff.id : profile.uid,
+        cashierName: activeStaff ? activeStaff.name : (profile.name || 'Owner'),
         customerId: customerId || null,
         items,
+        productIds: Array.from(new Set(items.map((i) => i.productId))),
         subtotal: sub,
         discount: disc,
+        vatAmount: vat,
+        vatPercentage: profile.isVatRegistered ? vatRate : 0,
         totalAmount: net,
-        paymentMethod: payMethod,
+        paymentMethod: payMethod.toUpperCase(),
+        amountPaid: payMethod === 'Credit' ? 0 : net,
+        isFullyPaid: payMethod !== 'Credit',
         amountTendered: tendered || net,
         changeAmount: change,
         status: 'completed',
-        createdAt: Timestamp.now()
+        timestamp: nowTs,
+        createdAt: nowTs
       };
       batch.set(saleRef, saleData);
 
@@ -640,16 +848,12 @@ export async function renderPos(container, { profile, navigate }) {
         });
       }
 
-      const openShiftSnap = await getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1)));
-      if (openShiftSnap.docs.length > 0) {
-        const shiftRef = openShiftSnap.docs[0].ref;
-        const field = payMethod === 'Card' ? 'cardSales' : (payMethod === 'Credit' ? 'creditSales' : 'cashSales');
-        batch.update(shiftRef, {
-          [field]: increment(net),
-          totalSales: increment(net),
-          transactionCount: increment(1)
-        });
-      }
+      const field = payMethod === 'Card' ? 'cardSales' : (payMethod === 'Credit' ? 'creditSales' : 'cashSales');
+      batch.update(activeShift.ref, {
+        [field]: increment(net),
+        totalSales: increment(net),
+        transactionCount: increment(1)
+      });
 
       // Aggregate all stock deductions per productId so direct sales + service consumables never collide
       const deductions = new Map();
@@ -679,7 +883,9 @@ export async function renderPos(container, { profile, navigate }) {
       discountIn.value = '0';
       tenderedIn.value = '';
       renderCart();
-      showReceiptModal(saleData);
+      const custMobile = customerId ? (customers.find((c) => c.id === customerId)?.mobile || '') : '';
+      showReceiptModal(saleData, custMobile);
+      maybeAutoPrint(buildSaleDoc(profile, saleData));
     } catch (err) {
       msgEl.innerHTML = '<div class="alert-err"></div>';
       msgEl.firstElementChild.textContent = err?.message || 'Could not complete sale.';
@@ -691,6 +897,101 @@ export async function renderPos(container, { profile, navigate }) {
 
   renderCart();
 
+  function openShortcutsModal() {
+    const rows = [
+      ['F2 or /', 'Focus Search / Barcode input'],
+      ['F4 or Ctrl+Enter', 'Complete Sale & Print Receipt'],
+      ['F6', 'Hold / Park current bill'],
+      ['F7', 'Open Parked Bills'],
+      ['F8', 'Focus Cash Received'],
+      ['F9', 'Focus Discount'],
+      ['Alt+1 / 2 / 3', 'Switch to Cash / Card / Credit'],
+      ['Esc', 'Close popup or clear search'],
+      ['?', 'Show this shortcut guide']
+    ];
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h2 style="font-family:var(--font-display);font-size:19px;margin:0;">POS Keyboard Shortcuts</h2>
+            <button type="button" id="keys-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
+          </div>
+          <div style="display:grid;gap:8px;font-size:13px;">
+            ${rows.map(([k, desc]) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px dashed var(--border-medium);">
+                <code style="font-family:var(--font-mono);font-weight:700;background:var(--bg-deep);padding:3px 8px;border-radius:6px;">${k}</code>
+                <span style="color:var(--text-secondary);text-align:right;">${desc}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    modalHost.querySelector('#keys-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
+  }
+
+  container.querySelector('#pos-keys-btn').addEventListener('click', openShortcutsModal);
+  container.querySelectorAll('.js-qcash').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const amt = btn.dataset.amt === 'exact' ? calcTotals().net : Number(btn.dataset.amt || 0);
+      tenderedIn.value = String(amt);
+      renderCart();
+    });
+  });
+
+  function onKeyDown(e) {
+    const tag = (e.target && e.target.tagName) || '';
+    const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    const hasModal = modalHost.innerHTML.trim() !== '';
+
+    if (e.key === 'Escape') {
+      if (hasModal) {
+        stopScanner();
+        modalHost.innerHTML = '';
+      } else if (searchIn.value) {
+        searchIn.value = '';
+        searchText = '';
+        renderProducts();
+      }
+      return;
+    }
+
+    if (e.key === 'F2' || (e.key === '/' && !inInput && !hasModal)) {
+      e.preventDefault();
+      searchIn.focus();
+      searchIn.select();
+      return;
+    }
+
+    if (e.key === '?' && !inInput && !hasModal) {
+      e.preventDefault();
+      openShortcutsModal();
+      return;
+    }
+
+    if (hasModal) return;
+
+    if (e.key === 'F4' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+      if (!completeBtn.disabled) {
+        e.preventDefault();
+        completeBtn.click();
+      }
+      return;
+    }
+    if (e.key === 'F6') { e.preventDefault(); parkBtn.click(); return; }
+    if (e.key === 'F7') { e.preventDefault(); parkedBtn.click(); return; }
+    if (e.key === 'F8') { e.preventDefault(); tenderedIn.focus(); tenderedIn.select(); return; }
+    if (e.key === 'F9') { e.preventDefault(); discountIn.focus(); discountIn.select(); return; }
+
+    if (e.altKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
+      e.preventDefault();
+      const map = { '1': 'Cash', '2': 'Card', '3': 'Credit' };
+      const chip = container.querySelector(`.pay-chip[data-pay="${map[e.key]}"]`);
+      if (chip) chip.click();
+    }
+  }
+  window.addEventListener('keydown', onKeyDown);
+
   const q = query(collection(db, 'users', shopId, 'products'), where('isActive', '==', true));
   const unsub = onSnapshot(q, (snap) => {
     products = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -699,5 +1000,5 @@ export async function renderPos(container, { profile, navigate }) {
     gridEl.innerHTML = `<div class="alert-err" style="grid-column:1/-1;">${esc(err.message || 'Error loading products')}</div>`;
   });
 
-  return () => unsub();
+  return () => { window.removeEventListener('keydown', onKeyDown); stopScanner(); unsub(); };
 }

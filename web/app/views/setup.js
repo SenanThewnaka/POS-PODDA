@@ -54,20 +54,34 @@ export function renderSetup(container, { user, onComplete, onSignOut }) {
     btn.textContent = 'Setting up shop...';
 
     try {
-      const { db, doc, setDoc, Timestamp } = await getFirestoreModule();
-      const expiry = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const { db, doc, getDoc, setDoc, writeBatch, Timestamp } = await getFirestoreModule();
       const shopName = container.querySelector('#shop-name').value.trim();
       const ownerName = container.querySelector('#owner-name').value.trim();
       const mobile = container.querySelector('#shop-mobile').value.trim();
       const address = container.querySelector('#shop-addr').value.trim();
 
-      const profileData = {
+      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+      const arr = new Uint8Array(6);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
+      else for (let i = 0; i < 6; i++) arr[i] = Math.floor(Math.random() * 256);
+      const shopCode = Array.from(arr, (b) => chars[b % chars.length]).join('');
+
+      const emailLower = (user.email || '').trim().toLowerCase();
+      let trialDoc = null;
+      if (emailLower) {
+        try { trialDoc = await getDoc(doc(db, 'trial_history', emailLower)); } catch {}
+      }
+      const deviceClaimed = Boolean(localStorage.getItem('pospodda_trial_claimed_v1'));
+      const canClaimTrial = Boolean(emailLower) && !(trialDoc && trialDoc.exists()) && !deviceClaimed;
+
+      const baseProfile = {
         uid: user.uid,
         email: user.email || '',
         name: ownerName,
         mobile,
         role: 'owner',
         shopId: user.uid,
+        shopCode,
         permissions: {},
         shopName,
         shopAddress: address,
@@ -76,16 +90,47 @@ export function renderSetup(container, { user, onComplete, onSignOut }) {
         vatPercentage: 18.0,
         isActive: true,
         isDeleted: false,
-        plan: 'trial',
-        currentPlan: 'trial',
-        subscriptionStatus: 'active',
-        billingCycle: 'trial',
-        expiryDate: Timestamp.fromDate(expiry),
         isVerified: true,
         welcomeSent: false
       };
 
-      await setDoc(doc(db, 'users', user.uid), profileData);
+      let profileData;
+      if (canClaimTrial) {
+        const trialExpiryTs = Timestamp.fromDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000));
+        profileData = {
+          ...baseProfile,
+          plan: 'trial',
+          currentPlan: 'trial',
+          subscriptionStatus: 'active',
+          billingCycle: 'trial',
+          expiryDate: trialExpiryTs
+        };
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'users', user.uid), profileData);
+        batch.set(doc(db, 'trial_history', emailLower), {
+          email: emailLower,
+          uid: user.uid,
+          hasUsedTrial: true,
+          accountDeleted: false,
+          trialExpiryDate: trialExpiryTs
+        });
+        await batch.commit();
+        try { localStorage.setItem('pospodda_trial_claimed_v1', emailLower); } catch {}
+      } else {
+        profileData = {
+          ...baseProfile,
+          plan: 'free',
+          currentPlan: 'free',
+          subscriptionStatus: 'expired',
+          billingCycle: 'trial',
+          expiryDate: null
+        };
+        await setDoc(doc(db, 'users', user.uid), profileData);
+        if (window.showAppToast) {
+          window.showAppToast('A free trial was already used on this email or device. Choose a plan to activate your shop.', true);
+        }
+      }
+
       onComplete(profileData);
     } catch (err) {
       errBox.innerHTML = '<div class="alert-err"></div>';

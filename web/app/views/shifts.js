@@ -1,4 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
+import { printDoc, buildZReportDoc } from '../printing.js?v=20261213b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -73,7 +74,7 @@ export async function renderShifts(container, { profile }) {
         </div>
       </div>
     `;
-    modalHost.querySelector('#zr-print').addEventListener('click', () => window.print());
+    modalHost.querySelector('#zr-print').addEventListener('click', () => printDoc(buildZReportDoc(profile, sh, toDate)));
     modalHost.querySelector('#zr-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
   }
 
@@ -247,8 +248,10 @@ export async function renderShifts(container, { profile }) {
       activeBox.querySelector('#btn-open-shift').addEventListener('click', openNewShiftModal);
     } else {
       const expected = Number(openShift.openingFloat || 0) + Number(openShift.cashSales || 0) + Number(openShift.cashInTotal || 0) - Number(openShift.cashOutTotal || 0);
+      const over24h = (Date.now() - toDate(openShift.openedAt).getTime()) > 24 * 3600 * 1000;
       activeBox.innerHTML = `
         <div class="app-card app-card--accent" style="padding:24px;">
+          ${over24h ? '<div class="alert-err" style="margin-bottom:14px;">This shift has been open for over 24 hours. Please close it to generate your Z-Report and start a fresh shift.</div>' : ''}
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
             <div>
               <span class="pill-badge pill-badge--ok">Shift Open · ${esc(openShift.cashierName || 'Owner')}</span>

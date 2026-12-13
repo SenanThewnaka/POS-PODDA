@@ -1,9 +1,9 @@
 // Lazy Firebase 11.1.0 Modular Connector (loads Auth, Firestore, Functions only when needed)
-import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+import { initializeApp, getApps, deleteApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: 'AIzaSyDKVaK8srajx2PKU1QSmW2igMLySz5rMVI',
-  appId: '1:34496743352:web:pos-podda',
+  appId: '1:34496743352:web:69f231b13c3c3031c8b14d',
   messagingSenderId: '34496743352',
   projectId: 'pos-podda',
   authDomain: 'pos-podda.firebaseapp.com',
@@ -49,4 +49,17 @@ export async function getFunctionsModule() {
     _functions = _fnMod.getFunctions(app);
   }
   return { functions: _functions, ..._fnMod };
+}
+
+export async function createSecondaryEmployeeAuth(email, password) {
+  const { getAuth, createUserWithEmailAndPassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js');
+  const secApp = initializeApp(firebaseConfig, 'staff-creator-' + Date.now());
+  const secAuth = getAuth(secApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secAuth, email, password);
+    return cred.user.uid;
+  } finally {
+    try { await signOut(secAuth); } catch {}
+    try { await deleteApp(secApp); } catch {}
+  }
 }

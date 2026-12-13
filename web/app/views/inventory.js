@@ -1,5 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity, calcWeightedAverageCost } from '../service_utils.js';
+import { exportCsv } from '../sharing.js?v=20261213b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,8 +33,9 @@ const SL_STAPLES = [
   { name: 'Sunlight Soap 115g', barcode: '4792014', stockType: 'unit', baseUnit: 'pcs', sellingPrice: 160, costPrice: 138, currentStock: 24, buyingOptions: [{ name: 'Pack of 12', quantityInBaseUnit: 12 }] }
 ];
 
-export async function renderInventory(container, { profile, initialFilter = 'all', openAction = null }) {
+export async function renderInventory(container, { profile, initialFilter = 'all', openAction = null, activeStaff = null }) {
   const shopId = profile.shopId || profile.uid;
+  const isCashier = !!(activeStaff && activeStaff.role === 'cashier') || (profile.role && profile.role !== 'owner' && !(profile.permissions && profile.permissions.CAN_VIEW_COST_PRICE));
   const { db, collection, query, where, getDocs, onSnapshot, doc, setDoc, updateDoc, writeBatch, increment, Timestamp } = await getFirestoreModule();
 
   let products = [];
@@ -48,6 +50,7 @@ export async function renderInventory(container, { profile, initialFilter = 'all
           <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">Manage piece items, measured goods (kg/L), wholesale packs, and services.</p>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button type="button" id="inv-export-btn" class="btn btn-soft">Export CSV</button>
           <button type="button" id="inv-staples-btn" class="btn btn-ghost">Quick Add SL Staples</button>
           <button type="button" id="inv-service-btn" class="btn btn-ghost" style="border-color:var(--brand-cerulean);color:var(--brand-cerulean);">+ Add Service</button>
           <button type="button" id="inv-new-btn" class="btn btn-primary">+ Add Product</button>
@@ -741,7 +744,7 @@ export async function renderInventory(container, { profile, initialFilter = 'all
               ${isSrv && cap && !cap.unlimited ? `<span class="pill-badge pill-badge--ok">USES ${p.linkedStock.length} STOCK</span>` : ''}
             </div>
             <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-muted);margin-top:3px;">
-              SKU: ${esc(p.barcode || '—')} · ${isSrv ? 'Base Cost' : 'Cost'}: LKR ${Number(p.costPrice || 0).toLocaleString('en-US')}${isSrv && cap && !cap.unlimited && cap.limitingItem ? ` · Limited by ${esc(cap.limitingItem)}` : ''}
+              SKU: ${esc(p.barcode || '—')}${isCashier ? '' : ` · ${isSrv ? 'Base Cost' : 'Cost'}: LKR ${Number(p.costPrice || 0).toLocaleString('en-US')}`}${isSrv && cap && !cap.unlimited && cap.limitingItem ? ` · Limited by ${esc(cap.limitingItem)}` : ''}
             </div>
           </div>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
@@ -774,6 +777,19 @@ export async function renderInventory(container, { profile, initialFilter = 'all
     });
   }
 
+  container.querySelector('#inv-export-btn').addEventListener('click', () => {
+    const headers = isCashier
+      ? ['Name', 'Barcode', 'Type', 'Unit', 'Stock', 'Selling Price']
+      : ['Name', 'Barcode', 'Type', 'Unit', 'Stock', 'Cost Price', 'Selling Price'];
+    const rows = products.map((p) => {
+      const unit = p.baseUnit || (p.stockType === 'weight' ? 'kg' : 'pcs');
+      const typ = isServiceItem(p) ? 'service' : (p.stockType || 'unit');
+      return isCashier
+        ? [p.name || '', p.barcode || '', typ, unit, p.currentStock ?? 0, p.sellingPrice ?? 0]
+        : [p.name || '', p.barcode || '', typ, unit, p.currentStock ?? 0, p.costPrice ?? 0, p.sellingPrice ?? 0];
+    });
+    exportCsv('inventory-products.csv', headers, rows);
+  });
   container.querySelector('#inv-new-btn').addEventListener('click', () => openProductModal(null));
   container.querySelector('#inv-service-btn').addEventListener('click', () => openServiceModal(null));
   container.querySelector('#inv-staples-btn').addEventListener('click', openStaplesModal);

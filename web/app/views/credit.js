@@ -1,4 +1,7 @@
 import { getFirestoreModule } from '../firebase.js';
+import { printDoc, buildSettlementDoc } from '../printing.js?v=20261213b';
+import { sharePdf, openWhatsApp, openSms, formatSettlementText, formatReminderText, buildReminderDoc } from '../sharing.js?v=20261213b';
+import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -6,7 +9,7 @@ function esc(s) {
 
 export async function renderCredit(container, { profile }) {
   const shopId = profile.shopId || profile.uid;
-  const { db, collection, onSnapshot, doc, setDoc, updateDoc, increment } = await getFirestoreModule();
+  const { db, collection, onSnapshot, doc, setDoc, updateDoc, writeBatch, increment, arrayUnion, Timestamp } = await getFirestoreModule();
 
   let customers = [];
   let search = '';
@@ -46,11 +49,13 @@ export async function renderCredit(container, { profile }) {
       </div>
     </div>
     <div id="cred-modal-host"></div>
+    <div id="cred-guard-host"></div>
   `;
 
   const listEl = container.querySelector('#cred-list');
   const totalEl = container.querySelector('#cred-total-due');
   const modalHost = container.querySelector('#cred-modal-host');
+  const guardHost = container.querySelector('#cred-guard-host');
 
   function openAddCustomerModal() {
     modalHost.innerHTML = `
@@ -119,14 +124,28 @@ export async function renderCredit(container, { profile }) {
             </div>
             <div style="text-align:center;margin-top:10px;font-size:11px;">Thank you!</div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;">
+          <div class="field" style="margin-top:12px;">
+            <label for="sr-phone">Customer Mobile (WhatsApp / SMS)</label>
+            <input id="sr-phone" class="input" type="tel" value="${esc(cust.mobile || '')}" placeholder="0771234567">
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+            <button type="button" id="sr-wa" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">WhatsApp</button>
+            <button type="button" id="sr-sms" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">SMS</button>
+            <button type="button" id="sr-pdf" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">PDF Receipt</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <button type="button" id="sr-print" class="btn btn-primary">Print Receipt</button>
             <button type="button" id="sr-close" class="btn btn-ghost">Done</button>
           </div>
         </div>
       </div>
     `;
-    modalHost.querySelector('#sr-print').addEventListener('click', () => window.print());
+    const getPhone = () => modalHost.querySelector('#sr-phone').value.trim();
+    const text = formatSettlementText(profile, cust, paidAmount, remaining);
+    modalHost.querySelector('#sr-wa').addEventListener('click', () => openWhatsApp(getPhone(), text));
+    modalHost.querySelector('#sr-sms').addEventListener('click', () => openSms(getPhone(), text));
+    modalHost.querySelector('#sr-pdf').addEventListener('click', () => sharePdf(buildSettlementDoc(profile, cust, paidAmount, remaining), `settlement-${Date.now().toString().slice(-5)}.pdf`, 'Credit Settlement Receipt', text));
+    modalHost.querySelector('#sr-print').addEventListener('click', () => printDoc(buildSettlementDoc(profile, cust, paidAmount, remaining)));
     modalHost.querySelector('#sr-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
   }
 
@@ -160,10 +179,33 @@ export async function renderCredit(container, { profile }) {
       const btn = modalHost.querySelector('#b-save');
       btn.disabled = true;
       try {
-        const delta = isSettle ? -amt : amt;
-        await updateDoc(doc(db, 'users', shopId, 'customers', cust.id), {
-          currentBalance: increment(delta)
-        });
+        if (isSettle) {
+          const activeShift = await ensureActiveShift({ db, shopId, profile, modalHost: guardHost, reason: 'receiving a credit payment' });
+          if (!activeShift) {
+            btn.disabled = false;
+            return;
+          }
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', shopId, 'customers', cust.id), {
+            currentBalance: increment(-amt)
+          });
+          batch.update(activeShift.ref, {
+            cashInTotal: increment(amt),
+            cashTransactions: arrayUnion({
+              id: 'tx_' + Date.now(),
+              type: 'IN',
+              amount: amt,
+              reason: `Credit settlement: ${cust.name}`,
+              timestamp: Timestamp.now(),
+              cashierName: profile.name || 'Owner'
+            })
+          });
+          await batch.commit();
+        } else {
+          await updateDoc(doc(db, 'users', shopId, 'customers', cust.id), {
+            currentBalance: increment(amt)
+          });
+        }
         if (window.showAppToast) window.showAppToast(isSettle ? 'Payment recorded!' : 'Credit entry added.');
         if (isSettle) {
           showSettlementReceipt(cust, amt, Math.max(0, curBal - amt));
@@ -212,10 +254,15 @@ export async function renderCredit(container, { profile }) {
             <div style="font-weight:700;font-size:15px;">${esc(c.name)}</div>
             <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-muted);">${esc(c.mobile || 'No phone')}</div>
           </div>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
             <span class="pill-badge ${bal > 0 ? 'pill-badge--warn' : 'pill-badge--ok'}">
               ${bal > 0 ? 'Due: LKR ' + bal.toLocaleString('en-US') : 'Settled'}
             </span>
+            ${bal > 0 ? `
+              <button type="button" class="btn btn-soft js-cred-wa" data-id="${esc(c.id)}" style="padding:6px 10px;font-size:11.5px;">WhatsApp</button>
+              <button type="button" class="btn btn-soft js-cred-sms" data-id="${esc(c.id)}" style="padding:6px 10px;font-size:11.5px;">SMS</button>
+              <button type="button" class="btn btn-soft js-cred-pdf" data-id="${esc(c.id)}" style="padding:6px 10px;font-size:11.5px;">PDF</button>
+            ` : ''}
             <button type="button" class="btn btn-ghost js-cred-add" data-id="${esc(c.id)}" style="padding:7px 12px;font-size:12px;">+ Credit</button>
             <button type="button" class="btn btn-primary js-cred-settle" data-id="${esc(c.id)}" style="padding:7px 14px;font-size:12px;">Settle</button>
           </div>
@@ -223,6 +270,24 @@ export async function renderCredit(container, { profile }) {
       `;
     }).join('');
 
+    listEl.querySelectorAll('.js-cred-wa').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cust = customers.find((x) => x.id === b.dataset.id);
+        if (cust) openWhatsApp(cust.mobile, formatReminderText(profile, cust));
+      });
+    });
+    listEl.querySelectorAll('.js-cred-sms').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cust = customers.find((x) => x.id === b.dataset.id);
+        if (cust) openSms(cust.mobile, formatReminderText(profile, cust));
+      });
+    });
+    listEl.querySelectorAll('.js-cred-pdf').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cust = customers.find((x) => x.id === b.dataset.id);
+        if (cust) sharePdf(buildReminderDoc(profile, cust), `credit-${(cust.name || 'statement').replace(/\s+/g, '_')}.pdf`, 'Credit Payment Reminder', formatReminderText(profile, cust));
+      });
+    });
     listEl.querySelectorAll('.js-cred-add').forEach((b) => {
       b.addEventListener('click', () => {
         const cust = customers.find((x) => x.id === b.dataset.id);

@@ -1,5 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem } from '../service_utils.js';
+import { shouldAutoStartTour, openWelcomeTour } from '../tour.js?v=20261213j';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,8 +24,13 @@ export async function renderOverview(container, { profile, navigate }) {
           <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:600;">SHOP DASHBOARD</div>
           <h1 style="font-family:var(--font-display);font-size:26px;margin:2px 0 0;">Welcome, ${esc(profile.name || profile.shopName || 'Owner')}</h1>
         </div>
-        <button type="button" id="ov-shift-pill" class="pill-badge" style="cursor:pointer;">Checking shift...</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="ov-tour-btn" class="btn btn-soft" style="padding:6px 12px;font-size:12px;">Quick Tour</button>
+          <button type="button" id="ov-shift-pill" class="pill-badge" style="cursor:pointer;">Checking shift...</button>
+        </div>
       </div>
+
+      <div id="ov-checklist"></div>
 
       <div class="kpi-grid">
         <button type="button" class="app-card app-card--accent app-card--interactive kpi-card js-ov-nav" data-r="reports" style="text-align:left;">
@@ -95,16 +101,18 @@ export async function renderOverview(container, { profile, navigate }) {
     b.addEventListener('click', () => navigate(b.dataset.r));
   });
   container.querySelector('#ov-shift-pill').addEventListener('click', () => navigate('shifts'));
+  container.querySelector('#ov-tour-btn').addEventListener('click', () => openWelcomeTour({ shopId, navigate }));
 
   try {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
 
-    const [salesSnap, custSnap, prodSnap, shiftSnap] = await Promise.all([
+    const [salesSnap, custSnap, prodSnap, shiftSnap, anyShiftSnap] = await Promise.all([
       getDocs(query(collection(db, 'shops', shopId, 'sales'), orderBy('createdAt', 'desc'), limit(40))).catch(() => ({ docs: [] })),
       getDocs(collection(db, 'users', shopId, 'customers')).catch(() => ({ docs: [] })),
       getDocs(query(collection(db, 'users', shopId, 'products'), where('isActive', '==', true))).catch(() => ({ docs: [] })),
-      getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1))).catch(() => ({ docs: [] }))
+      getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(db, 'shops', shopId, 'shifts'), limit(1))).catch(() => ({ docs: [] }))
     ]);
 
     let todaySales = 0;
@@ -172,6 +180,49 @@ export async function renderOverview(container, { profile, navigate }) {
           </div>
         `).join('');
       }
+    }
+
+    const DISMISS_KEY = `pospodda_checklist_dismissed_v1_${shopId}`;
+    const hasPrintOrLogo = Boolean(localStorage.getItem('pospodda_logo_v1') || localStorage.getItem('pospodda_print_v1'));
+    const steps = [
+      { label: 'Add your first product or service', done: prodSnap.docs.length > 0, route: 'inventory' },
+      { label: 'Open your first cash shift', done: anyShiftSnap.docs.length > 0, route: 'shifts' },
+      { label: 'Complete your first POS sale', done: salesSnap.docs.length > 0, route: 'pos' },
+      { label: 'Customize receipt logo & printer', done: hasPrintOrLogo, route: 'settings' }
+    ];
+    const doneCount = steps.filter((s) => s.done).length;
+    const ckEl = container.querySelector('#ov-checklist');
+    if (ckEl && doneCount < steps.length && !localStorage.getItem(DISMISS_KEY)) {
+      ckEl.innerHTML = `
+        <div class="app-card app-card--accent" style="padding:18px 20px;margin-bottom:20px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+            <div>
+              <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">GETTING STARTED · ${doneCount}/${steps.length} DONE</div>
+              <div style="font-family:var(--font-display);font-size:17px;font-weight:700;">Set Up Your Shop in 4 Quick Steps</div>
+            </div>
+            <button type="button" id="ck-dismiss" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">Dismiss</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">
+            ${steps.map((s) => `
+              <button type="button" class="btn ${s.done ? 'btn-soft' : 'btn-ghost'} js-ck-go" data-r="${s.route}" style="justify-content:flex-start;text-align:left;padding:10px 12px;font-size:12.5px;opacity:${s.done ? 0.72 : 1};">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:99px;margin-right:8px;font-size:11px;font-weight:700;background:${s.done ? 'var(--accent-emerald)' : 'var(--bg-deep)'};color:${s.done ? '#fff' : 'var(--text-muted)'};">${s.done ? '✓' : '→'}</span>
+                <span style="${s.done ? 'text-decoration:line-through;' : ''}">${s.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      ckEl.querySelectorAll('.js-ck-go').forEach((b) => {
+        b.addEventListener('click', () => navigate(b.dataset.r));
+      });
+      ckEl.querySelector('#ck-dismiss').addEventListener('click', () => {
+        try { localStorage.setItem(DISMISS_KEY, '1'); } catch {}
+        ckEl.innerHTML = '';
+      });
+    }
+
+    if (salesSnap.docs.length === 0 && shouldAutoStartTour(shopId)) {
+      openWelcomeTour({ shopId, navigate });
     }
   } catch (e) {}
 }

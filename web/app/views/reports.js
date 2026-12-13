@@ -1,4 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
+import { printDoc, buildSaleDoc } from '../printing.js?v=20261213b';
+import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261213b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,13 +14,14 @@ function toDate(v) {
 
 const EXP_CATS = ['Rent', 'Utilities', 'Salaries', 'Transport', 'Packaging', 'Maintenance', 'Marketing', 'Other'];
 
-export async function renderReports(container, { profile }) {
+export async function renderReports(container, { profile, isPro = true, navigate }) {
   const shopId = profile.shopId || profile.uid;
-  const { db, collection, query, orderBy, limit, onSnapshot, doc, setDoc, Timestamp } = await getFirestoreModule();
+  const { db, collection, query, orderBy, limit, onSnapshot, doc, setDoc, writeBatch, increment, Timestamp } = await getFirestoreModule();
 
   let range = 'today'; // 'today' | '7d' | '30d' | 'all'
-  let subTab = 'pnl'; // 'pnl' | 'products' | 'sales' | 'expenses'
+  let subTab = isPro ? 'pnl' : 'sales'; // 'pnl' | 'products' | 'sales' | 'expenses'
   let sortMode = 'profit'; // 'profit' | 'qty'
+  let saleQuery = '';
   let maskMargins = false;
   let sales = [];
   let expenses = [];
@@ -32,6 +35,7 @@ export async function renderReports(container, { profile }) {
           <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">Track revenue, product-level margins, stock purchases, and net profit.</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="rep-export-csv" class="btn btn-soft">Export CSV</button>
           <button type="button" id="rep-mask-btn" class="btn btn-ghost">Mask Margins</button>
           <button type="button" id="rep-add-exp" class="btn btn-primary">+ Add Expense</button>
         </div>
@@ -39,10 +43,10 @@ export async function renderReports(container, { profile }) {
 
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:18px;">
         <div class="sub-tabs" style="margin:0;">
-          <button type="button" class="sub-tab active js-tab" data-t="pnl">Profit &amp; Loss</button>
-          <button type="button" class="sub-tab js-tab" data-t="products">Product P&amp;L</button>
-          <button type="button" class="sub-tab js-tab" data-t="sales">Sales History</button>
-          <button type="button" class="sub-tab js-tab" data-t="expenses">Expenses</button>
+          <button type="button" class="sub-tab ${subTab === 'pnl' ? 'active' : ''} js-tab" data-t="pnl">Profit &amp; Loss${!isPro ? ' (PRO)' : ''}</button>
+          <button type="button" class="sub-tab ${subTab === 'products' ? 'active' : ''} js-tab" data-t="products">Product P&amp;L${!isPro ? ' (PRO)' : ''}</button>
+          <button type="button" class="sub-tab ${subTab === 'sales' ? 'active' : ''} js-tab" data-t="sales">Sales History</button>
+          <button type="button" class="sub-tab ${subTab === 'expenses' ? 'active' : ''} js-tab" data-t="expenses">Expenses</button>
         </div>
         <div class="sub-tabs" style="margin:0;">
           <button type="button" class="sub-tab active js-rng" data-r="today">Today</button>
@@ -122,6 +126,20 @@ export async function renderReports(container, { profile }) {
     const fExps = filterByRange(expenses, 'date');
     const fGrns = filterByRange(grns, 'receivedAt');
     const maskCls = maskMargins ? 'masked-val' : '';
+
+    if (!isPro && (subTab === 'pnl' || subTab === 'products')) {
+      bodyEl.innerHTML = `
+        <div class="app-card app-card--accent" style="padding:30px;text-align:center;max-width:520px;margin:16px auto;">
+          <img src="assets/3d/shield-pay.png" alt="POS Podda Pro" style="width:66px;height:66px;object-fit:contain;margin-bottom:10px;">
+          <span class="pill-badge" style="margin-bottom:8px;">POS PODDA PRO</span>
+          <h2 style="font-family:var(--font-display);margin:6px 0 8px;">Profit &amp; Loss Analytics</h2>
+          <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">Net Profit &amp; Loss and Product Margin analytics are Pro features. Sales History (reprint/void) and Expenses remain included in Plus.</p>
+          <button type="button" id="rep-pro-upg" class="btn btn-primary">Upgrade to Pro</button>
+        </div>
+      `;
+      bodyEl.querySelector('#rep-pro-upg').addEventListener('click', () => { if (navigate) navigate('plans'); });
+      return;
+    }
 
     if (subTab === 'pnl') {
       let revenue = 0, cogs = 0, cashT = 0, cardT = 0, credT = 0;
@@ -275,20 +293,126 @@ export async function renderReports(container, { profile }) {
     }
 
     if (subTab === 'sales') {
-      if (fSales.length === 0) {
-        bodyEl.innerHTML = '<div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">No sales found in this period.</div>';
-        return;
-      }
-      bodyEl.innerHTML = `<div style="display:grid;gap:10px;">${fSales.map((s) => `
-        <div class="app-card" style="padding:14px 18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
-          <div>
-            <strong style="font-family:var(--font-mono);">${esc(s.invoiceNumber || s.id.slice(0, 6))}</strong>
-            <span class="pill-badge" style="margin-left:8px;">${esc(s.paymentMethod || 'Cash')}</span>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${toDate(s.createdAt).toLocaleString()} · ${(s.items || []).length} items</div>
-          </div>
-          <strong style="font-family:var(--font-mono);color:var(--brand-cerulean);">LKR ${Number(s.totalAmount || 0).toLocaleString('en-US')}</strong>
+      const allInRange = filterByRange(sales, 'createdAt');
+      const sq = saleQuery.trim().toLowerCase();
+      const filteredSales = sq
+        ? allInRange.filter((s) =>
+            (s.invoiceNumber || '').toLowerCase().includes(sq) ||
+            (s.paymentMethod || '').toLowerCase().includes(sq) ||
+            (s.cashierName || '').toLowerCase().includes(sq)
+          )
+        : allInRange;
+
+      bodyEl.innerHTML = `
+        <div style="margin-bottom:12px;">
+          <input id="rep-sale-q" class="input" type="search" value="${esc(saleQuery)}" placeholder="Search by invoice #, cashier, or payment method..." style="max-width:340px;">
         </div>
-      `).join('')}</div>`;
+        ${filteredSales.length === 0
+          ? '<div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">No sales found in this period.</div>'
+          : `<div style="display:grid;gap:10px;">${filteredSales.map((s) => {
+              const isVoid = s.status === 'voided';
+              return `
+                <div class="app-card" style="padding:14px 18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;opacity:${isVoid ? 0.65 : 1};">
+                  <div>
+                    <strong style="font-family:var(--font-mono);">${esc(s.invoiceNumber || s.id.slice(0, 6))}</strong>
+                    <span class="pill-badge" style="margin-left:6px;">${esc(s.paymentMethod || 'Cash')}</span>
+                    ${isVoid ? '<span class="pill-badge pill-badge--err" style="margin-left:6px;">VOIDED</span>' : ''}
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${toDate(s.createdAt).toLocaleString()} · ${(s.items || []).length} items · ${esc(s.cashierName || 'Owner')}</div>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                    <strong style="font-family:var(--font-mono);color:var(--brand-cerulean);margin-right:4px;">LKR ${Number(s.totalAmount || 0).toLocaleString('en-US')}</strong>
+                    <button type="button" class="btn btn-soft js-s-reprint" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;">Reprint</button>
+                    <button type="button" class="btn btn-soft js-s-share" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;">Share</button>
+                    ${!isVoid ? `<button type="button" class="btn btn-soft js-s-void" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;color:#DC2626;">Void</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}</div>`}
+      `;
+
+      const sqIn = bodyEl.querySelector('#rep-sale-q');
+      sqIn.addEventListener('input', () => { saleQuery = sqIn.value; render(); });
+
+      bodyEl.querySelectorAll('.js-s-reprint').forEach((b) => {
+        b.addEventListener('click', () => {
+          const s = sales.find((x) => x.id === b.dataset.id);
+          if (s) printDoc(buildSaleDoc(profile, s));
+        });
+      });
+
+      bodyEl.querySelectorAll('.js-s-share').forEach((b) => {
+        b.addEventListener('click', () => {
+          const s = sales.find((x) => x.id === b.dataset.id);
+          if (!s) return;
+          modalHost.innerHTML = `
+            <div class="modal-backdrop">
+              <div class="app-card app-card--accent modal-card view-enter">
+                <h2 style="font-family:var(--font-display);font-size:18px;margin:0 0 10px;">Share ${esc(s.invoiceNumber || 'Bill')}</h2>
+                <div class="field">
+                  <label for="sh-phone">Customer Mobile (optional)</label>
+                  <input id="sh-phone" class="input" type="tel" placeholder="0771234567">
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">
+                  <button type="button" id="sh-wa" class="btn btn-soft">WhatsApp</button>
+                  <button type="button" id="sh-sms" class="btn btn-soft">SMS</button>
+                  <button type="button" id="sh-pdf" class="btn btn-primary">PDF Bill</button>
+                </div>
+                <button type="button" id="sh-close" class="btn btn-ghost" style="width:100%;">Close</button>
+              </div>
+            </div>
+          `;
+          const ph = () => modalHost.querySelector('#sh-phone').value.trim();
+          const txt = formatSaleText(profile, s);
+          modalHost.querySelector('#sh-wa').addEventListener('click', () => openWhatsApp(ph(), txt));
+          modalHost.querySelector('#sh-sms').addEventListener('click', () => openSms(ph(), txt));
+          modalHost.querySelector('#sh-pdf').addEventListener('click', () => sharePdf(buildSaleDoc(profile, s), `${s.invoiceNumber || s.id}.pdf`, 'POS Podda Receipt', txt));
+          modalHost.querySelector('#sh-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
+        });
+      });
+
+      bodyEl.querySelectorAll('.js-s-void').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const s = sales.find((x) => x.id === b.dataset.id);
+          if (!s || s.status === 'voided') return;
+          if (!window.confirm(`Void bill ${s.invoiceNumber || s.id}? This will restore stock and reverse credit balance if applicable.`)) return;
+          b.disabled = true;
+          b.textContent = 'Voiding...';
+          try {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'shops', shopId, 'sales', s.id), {
+              status: 'voided',
+              voidedAt: Timestamp.now()
+            });
+            const restores = new Map();
+            (s.items || []).forEach((it) => {
+              const q = Number(it.quantity || 0);
+              if (it.productId && it.unit !== 'service' && q > 0) {
+                restores.set(it.productId, (restores.get(it.productId) || 0) + q);
+              }
+              (it.linkedStockUsed || []).forEach((l) => {
+                const lq = Number(l.quantity || 0) * q;
+                if (l.productId && lq > 0) {
+                  restores.set(l.productId, (restores.get(l.productId) || 0) + lq);
+                }
+              });
+            });
+            restores.forEach((qty, pid) => {
+              batch.update(doc(db, 'users', shopId, 'products', pid), { currentStock: increment(qty) });
+            });
+            if (String(s.paymentMethod || '').toUpperCase() === 'CREDIT' && s.customerId) {
+              batch.update(doc(db, 'users', shopId, 'customers', s.customerId), {
+                currentBalance: increment(-Number(s.totalAmount || 0))
+              });
+            }
+            await batch.commit();
+            if (window.showAppToast) window.showAppToast(`Bill ${s.invoiceNumber || ''} voided and stock restored.`);
+          } catch (err) {
+            if (window.showAppToast) window.showAppToast(err?.message || 'Could not void bill.', true);
+            b.disabled = false;
+            b.textContent = 'Void';
+          }
+        });
+      });
       return;
     }
 
@@ -309,6 +433,38 @@ export async function renderReports(container, { profile }) {
   }
 
   container.querySelector('#rep-add-exp').addEventListener('click', openExpenseModal);
+  container.querySelector('#rep-export-csv').addEventListener('click', () => {
+    const fSales = filterByRange(sales, 'createdAt').filter((s) => s.status !== 'voided');
+    const fExps = filterByRange(expenses, 'date');
+    const fGrns = filterByRange(grns, 'receivedAt');
+    if (subTab === 'sales') {
+      exportCsv(`sales-${range}.csv`, ['Invoice', 'Date', 'Payment', 'Cashier', 'Status', 'Subtotal', 'Discount', 'VAT', 'Total'],
+        filterByRange(sales, 'createdAt').map((s) => [s.invoiceNumber || s.id, toDate(s.createdAt).toISOString(), s.paymentMethod || '', s.cashierName || '', s.status || 'completed', s.subtotal || 0, s.discount || 0, s.vatAmount || 0, s.totalAmount || 0]));
+    } else if (subTab === 'expenses') {
+      exportCsv(`expenses-${range}.csv`, ['Title', 'Category', 'Date', 'Amount'],
+        fExps.map((e) => [e.title, e.category, toDate(e.date).toISOString(), e.amount || 0]));
+    } else if (subTab === 'products') {
+      const pMap = new Map();
+      fSales.forEach((s) => (s.items || []).forEach((it) => {
+        const key = it.productId || it.name;
+        const prev = pMap.get(key) || { name: it.name, qty: 0, rev: 0, cogs: 0 };
+        prev.qty += Number(it.quantity || 0);
+        prev.rev += Number(it.total || 0);
+        prev.cogs += Number(it.costPrice || 0) * Number(it.quantity || 0);
+        pMap.set(key, prev);
+      }));
+      exportCsv(`product-pnl-${range}.csv`, ['Product', 'Qty Sold', 'Revenue', 'COGS', 'Profit'],
+        Array.from(pMap.values()).map((r) => [r.name, r.qty, r.rev, r.cogs, r.rev - r.cogs]));
+    } else {
+      let rev = 0, cogs = 0, expTot = 0, grnTot = 0;
+      fSales.forEach((s) => { rev += Number(s.totalAmount || 0); (s.items || []).forEach((it) => { cogs += Number(it.costPrice || 0) * Number(it.quantity || 0); }); });
+      fExps.forEach((e) => { expTot += Number(e.amount || 0); });
+      fGrns.forEach((g) => { grnTot += Number(g.totalAmount || 0); });
+      exportCsv(`pnl-${range}.csv`, ['Metric', 'Amount (LKR)'], [
+        ['Revenue', rev], ['COGS', cogs], ['Gross Profit', rev - cogs], ['Operating Expenses', expTot], ['Net Profit', (rev - cogs) - expTot], ['GRN Stock Purchases', grnTot]
+      ]);
+    }
+  });
   const maskBtn = container.querySelector('#rep-mask-btn');
   maskBtn.addEventListener('click', () => {
     maskMargins = !maskMargins;
