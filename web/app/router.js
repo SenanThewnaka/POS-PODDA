@@ -50,7 +50,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261213j';
+const V = '20261213k';
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans'];
 const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',

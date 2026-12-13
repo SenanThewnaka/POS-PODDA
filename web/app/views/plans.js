@@ -1,5 +1,3 @@
-import { getFunctionsModule } from '../firebase.js';
-
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
   quarterly: { label: '3 Months', plus: 4200, pro: 7900, plusNote: 'Save Rs. 300', proNote: 'Save Rs. 800' },
@@ -7,7 +5,20 @@ const CYCLES = {
   yearly: { label: '1 Year', plus: 14900, pro: 27900, plusNote: 'Best Value · Save Rs. 3,100', proNote: 'Best Value · Save Rs. 6,900' }
 };
 
-export function renderPlans(container, { profile, onRefreshProfile }) {
+const BANK_DETAILS = {
+  accountName: 'SYNTHORA SOFTWARE',
+  bank: 'HNB (Hatton National Bank)',
+  accountNo: '154020194181',
+  branch: 'Athurugiriya',
+  whatsappDisplay: '072 936 7491',
+  whatsappIntl: '94729367491'
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+export function renderPlans(container, { profile }) {
   let cycleKey = 'quarterly';
   const currentPlan = (profile.plan || 'trial').toUpperCase();
 
@@ -15,11 +26,15 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     <div class="view-enter">
       <div class="app-card app-card--accent" style="padding:20px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px;">
         <div style="display:flex;align-items:center;gap:14px;">
-          <img src="assets/3d/shield-pay.png" alt="Secure In-App Payment" style="width:58px;height:58px;object-fit:contain;">
+          <img src="assets/3d/shield-pay.png" alt="Upgrade Plan" style="width:58px;height:58px;object-fit:contain;">
           <div>
-            <div style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</div>
-            <h1 style="font-family:var(--font-display);font-size:22px;margin:2px 0 4px;">Secure In-App Billing via PayHere (LKR)</h1>
-            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay securely via Visa, Mastercard, Amex, LankaQR, FriMi, Genie, or Online Banking. Verified server-side for your shop.</p>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
+              <span class="pill-badge pill-badge--ok" style="font-size:10px;">BANK TRANSFER ACTIVE</span>
+              <span class="pill-badge" style="font-size:10px;">ONLINE PAYMENTS COMING SOON</span>
+            </div>
+            <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Activate or Upgrade via Bank Transfer (LKR)</h1>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);">Transfer to our HNB account and send your payment receipt on WhatsApp (<strong>${BANK_DETAILS.whatsappDisplay}</strong>) for quick activation. Online Card / LankaQR (PayHere) is coming soon.</p>
           </div>
         </div>
       </div>
@@ -32,8 +47,6 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <button type="button" class="cycle-btn" data-cycle="yearly">1 Year <span class="save-pill">Best Value</span></button>
         </div>
       </div>
-
-      <div id="plans-msg"></div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px;">
         <article class="app-card" style="padding:24px;display:flex;flex-direction:column;">
@@ -50,7 +63,8 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Customer Credit Book (Naya Potha)</li>
             <li><span class="check-circle">✓</span>Supplier GRN Management</li>
           </ul>
-          <button type="button" class="btn btn-ghost js-pay-btn" data-tier="plus" style="width:100%;">Pay Securely for Plus (+)</button>
+          <button type="button" class="btn btn-primary js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer</button>
+          <button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:.6;cursor:not-allowed;">Online Payment (PayHere) — Coming Soon</button>
         </article>
 
         <article class="app-card app-card--accent" style="padding:24px;display:flex;flex-direction:column;">
@@ -65,14 +79,28 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <ul class="plan-features">
             <li><span class="check-circle">✓</span>Everything in Plus (+) Included</li>
             <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
-            <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Expiry Alerts</li>
+            <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
           </ul>
-          <button type="button" class="btn btn-primary js-pay-btn" data-tier="pro" style="width:100%;">Pay with PayHere for Pro</button>
+          <button type="button" class="btn btn-primary js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer</button>
+          <button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:.6;cursor:not-allowed;">Online Payment (PayHere) — Coming Soon</button>
         </article>
       </div>
 
-      <div class="app-card" style="margin-top:18px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        By proceeding to PayHere checkout, you agree to our
+      <div class="app-card" style="margin-top:18px;padding:18px 20px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">BANK TRANSFER DETAILS</div>
+            <div style="font-size:14px;font-weight:700;margin-top:4px;">${BANK_DETAILS.accountName} · ${BANK_DETAILS.bank}</div>
+            <div style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:2px;">
+              Acc No: <strong>${BANK_DETAILS.accountNo}</strong> · Branch: <strong>${BANK_DETAILS.branch}</strong>
+            </div>
+          </div>
+          <button type="button" id="plans-copy-acc" class="btn btn-soft">Copy Account No.</button>
+        </div>
+      </div>
+
+      <div class="app-card" style="margin-top:14px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
+        Governed by our
         <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Terms &amp; Conditions</a>,
         <a href="/refund" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Return &amp; Refund Policy</a>, and
         <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Privacy Policy</a>.
@@ -91,6 +119,17 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     container.querySelector('#inapp-pro-note').textContent = c.proNote;
   }
 
+  async function copyAcc() {
+    try {
+      await navigator.clipboard.writeText(BANK_DETAILS.accountNo);
+      if (window.showAppToast) window.showAppToast(`Account ${BANK_DETAILS.accountNo} copied!`);
+    } catch {
+      if (window.showAppToast) window.showAppToast(`Account No: ${BANK_DETAILS.accountNo}`);
+    }
+  }
+
+  container.querySelector('#plans-copy-acc').addEventListener('click', copyAcc);
+
   container.querySelectorAll('.cycle-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       container.querySelectorAll('.cycle-btn').forEach((b) => b.classList.remove('active'));
@@ -100,78 +139,48 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     });
   });
 
-  const msgBox = container.querySelector('#plans-msg');
   const modalHost = container.querySelector('#plans-modal-host');
 
-  function openVerifyModal({ checkoutUrl, paymentId, checkoutId }) {
+  function openBankModal(tier) {
+    const c = CYCLES[cycleKey];
+    const amount = tier === 'pro' ? c.pro : c.plus;
+    const planLabel = tier === 'pro' ? 'POS Podda Pro' : 'POS Podda Plus (+)';
+    const waMsg = [
+      'Hello POS Podda,',
+      `I have made a bank transfer for *${planLabel}* (${c.label}) — *LKR ${amount.toLocaleString('en-US')}*.`,
+      `Shop: ${profile.shopName || 'My Shop'}`,
+      profile.shopCode ? `Shop Code: ${profile.shopCode}` : '',
+      `Email: ${profile.email || ''}`,
+      'Attached is my payment receipt. Please activate my plan.'
+    ].filter(Boolean).join('\n');
+    const waUrl = `https://wa.me/${BANK_DETAILS.whatsappIntl}?text=${encodeURIComponent(waMsg)}`;
+
     modalHost.innerHTML = `
       <div class="modal-backdrop">
-        <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
-          <img src="assets/3d/shield-pay.png" alt="Verify Payment" style="width:64px;height:64px;object-fit:contain;margin-bottom:8px;">
-          <h3 style="font-family:var(--font-display);margin:0 0 8px;">Complete Checkout &amp; Verify</h3>
-          <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">
-            We opened the secure payment page in a new tab. After completing your payment, click Verify below to activate your plan.
+        <div class="app-card app-card--accent modal-card view-enter">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h2 style="font-family:var(--font-display);font-size:19px;margin:0;">Bank Transfer Payment</h2>
+            <button type="button" id="bt-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
+          </div>
+          <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">
+            Selected: <strong>${esc(planLabel)}</strong> (${esc(c.label)}) · <strong style="color:var(--brand-cerulean);">LKR ${amount.toLocaleString('en-US')}</strong>
           </p>
-          <div id="verify-err"></div>
-          <button type="button" id="verify-now-btn" class="btn btn-primary" style="width:100%;margin-bottom:10px;">I Have Completed Payment</button>
-          <a href="${checkoutUrl}" target="_blank" rel="noopener" class="btn btn-ghost" style="width:100%;margin-bottom:10px;">Re-open Checkout Page</a>
-          <button type="button" id="verify-close" class="btn btn-ghost" style="width:100%;">Cancel</button>
+          <div class="app-card" style="padding:14px;background:var(--bg-deep);margin-bottom:14px;display:grid;gap:6px;font-size:13px;">
+            <div style="display:flex;justify-content:space-between;"><span>Account Name</span><strong>${BANK_DETAILS.accountName}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Bank</span><strong>${BANK_DETAILS.bank}</strong></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Account Number</span><strong style="font-family:var(--font-mono);">${BANK_DETAILS.accountNo}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Branch</span><strong>${BANK_DETAILS.branch}</strong></div>
+          </div>
+          <button type="button" id="bt-copy" class="btn btn-soft" style="width:100%;margin-bottom:8px;">Copy Account No. (${BANK_DETAILS.accountNo})</button>
+          <a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-primary" style="width:100%;text-align:center;">Send Payment Receipt via WhatsApp (${BANK_DETAILS.whatsappDisplay})</a>
         </div>
       </div>
     `;
-
-    modalHost.querySelector('#verify-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
-    modalHost.querySelector('#verify-now-btn').addEventListener('click', async () => {
-      const btn = modalHost.querySelector('#verify-now-btn');
-      const errBox = modalHost.querySelector('#verify-err');
-      errBox.innerHTML = '';
-      btn.disabled = true;
-      btn.textContent = 'Verifying...';
-      try {
-        const { functions, httpsCallable } = await getFunctionsModule();
-        const verifyFn = httpsCallable(functions, 'verifyPaymentSession');
-        const res = await verifyFn({ paymentId, checkoutId });
-        if (res.data && res.data.status === 'succeeded') {
-          modalHost.innerHTML = '';
-          msgBox.innerHTML = '<div class="alert-ok">Payment verified! Your subscription is now active.</div>';
-          if (onRefreshProfile) await onRefreshProfile();
-        } else {
-          errBox.innerHTML = '<div class="alert-err">Payment is still pending. Please finish checkout and try again.</div>';
-          btn.disabled = false;
-          btn.textContent = 'I Have Completed Payment';
-        }
-      } catch (err) {
-        errBox.innerHTML = '<div class="alert-err"></div>';
-        errBox.firstElementChild.textContent = err && err.message ? err.message : 'Verification failed.';
-        btn.disabled = false;
-        btn.textContent = 'I Have Completed Payment';
-      }
-    });
+    modalHost.querySelector('#bt-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
+    modalHost.querySelector('#bt-copy').addEventListener('click', copyAcc);
   }
 
-  container.querySelectorAll('.js-pay-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      msgBox.innerHTML = '';
-      const tier = btn.dataset.tier;
-      const origText = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = 'Creating secure checkout...';
-
-      try {
-        const { functions, httpsCallable } = await getFunctionsModule();
-        const createFn = httpsCallable(functions, 'createCheckoutSession');
-        const res = await createFn({ tier, cycleKey });
-        const data = res.data || {};
-        if (!data.checkoutUrl) throw new Error('Payment service returned an invalid checkout URL.');
-        window.open(data.checkoutUrl, '_blank', 'noopener');
-        openVerifyModal(data);
-      } catch (err) {
-        msgBox.innerHTML = '<div class="alert-err"></div>';
-        msgBox.firstElementChild.textContent = err && err.message ? err.message : 'Could not start checkout.';
-      } finally {
-        btn.disabled = false;
-        btn.textContent = origText;
-      }
-    });
+  container.querySelectorAll('.js-bank-btn').forEach((btn) => {
+    btn.addEventListener('click', () => openBankModal(btn.dataset.tier));
   });
 }
