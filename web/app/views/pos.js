@@ -1,8 +1,9 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity } from '../service_utils.js';
-import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261214b';
-import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261213b';
-import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
+import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261220c';
+import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261220c';
+import { ensureActiveShift } from '../shift_guard.js?v=20261220c';
+import { promptDialog } from '../ui_dialogs.js?v=20261220c';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -153,6 +154,8 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
 
   let scannerRefreshCart = null;
   let torchOn = false;
+  let prevMobCount = 0;
+  const mobCartBarEl = container.querySelector('#pos-mobile-cart-bar');
 
   function openMobileCart() {
     if (cartPanel) cartPanel.classList.add('is-open');
@@ -578,12 +581,26 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     if (vatEl) vatEl.textContent = `LKR ${vat.toLocaleString('en-US')}`;
     netEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
     changeEl.textContent = `LKR ${change.toLocaleString('en-US')}`;
-    if (mobCountEl) {
+    if (mobCountEl || mobTotalEl) {
       let itemCount = 0;
       cart.forEach((it) => { itemCount += it.product.stockType === 'weight' ? 1 : it.qty; });
-      mobCountEl.textContent = String(itemCount);
+      if (mobCountEl) mobCountEl.textContent = String(itemCount);
+      if (mobTotalEl) mobTotalEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
+      if (mobCartBarEl) {
+        mobCartBarEl.classList.toggle('is-empty', itemCount === 0);
+        if (itemCount > prevMobCount) {
+          mobCartBarEl.classList.remove('is-bump');
+          void mobCartBarEl.offsetWidth;
+          mobCartBarEl.classList.add('is-bump');
+          if (cartPanel) {
+            cartPanel.classList.remove('is-bump');
+            void cartPanel.offsetWidth;
+            cartPanel.classList.add('is-bump');
+          }
+        }
+      }
+      prevMobCount = itemCount;
     }
-    if (mobTotalEl) mobTotalEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
     if (typeof scannerRefreshCart === 'function') scannerRefreshCart();
   }
 
@@ -702,12 +719,18 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     modalHost.querySelector('#rec-close-btn').addEventListener('click', () => { modalHost.innerHTML = ''; });
   }
 
-  parkBtn.addEventListener('click', () => {
+  parkBtn.addEventListener('click', async () => {
     if (cart.size === 0) {
       if (window.showAppToast) window.showAppToast('Add items to hold a bill.', true);
       return;
     }
-    const label = window.prompt('Label for this held bill (optional):', `Bill #${getParkedBills().length + 1}`);
+    const label = await promptDialog({
+      title: 'Hold / Park Bill',
+      label: 'Label for this held bill (optional)',
+      placeholder: 'e.g. Table 2 or Blue Shirt Customer',
+      defaultValue: `Bill #${getParkedBills().length + 1}`,
+      confirmText: 'Hold Bill'
+    });
     if (label === null) return;
     const list = getParkedBills();
     list.unshift({
@@ -1112,6 +1135,8 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
       if (hasModal) {
         stopScanner();
         modalHost.innerHTML = '';
+      } else if (cartPanel && cartPanel.classList.contains('is-open')) {
+        closeMobileCart();
       } else if (searchIn.value) {
         searchIn.value = '';
         searchText = '';

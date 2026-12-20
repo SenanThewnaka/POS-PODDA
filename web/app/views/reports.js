@@ -1,6 +1,7 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSaleDoc } from '../printing.js?v=20261214b';
-import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261213b';
+import { printDoc, buildSaleDoc } from '../printing.js?v=20261220c';
+import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261220c';
+import { confirmDialog } from '../ui_dialogs.js?v=20261220c';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -303,50 +304,55 @@ export async function renderReports(container, { profile, isPro = true, navigate
           )
         : allInRange;
 
-      bodyEl.innerHTML = `
-        <div style="margin-bottom:12px;">
-          <input id="rep-sale-q" class="input" type="search" value="${esc(saleQuery)}" placeholder="Search by invoice #, cashier, or payment method..." style="max-width:340px;">
-        </div>
-        ${filteredSales.length === 0
-          ? '<div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">No sales found in this period.</div>'
-          : `<div style="display:grid;gap:10px;">${filteredSales.map((s) => {
-              const isVoid = s.status === 'voided';
-              return `
-                <div class="app-card" style="padding:14px 18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;opacity:${isVoid ? 0.65 : 1};">
-                  <div>
-                    <strong style="font-family:var(--font-mono);">${esc(s.invoiceNumber || s.id.slice(0, 6))}</strong>
-                    <span class="pill-badge" style="margin-left:6px;">${esc(s.paymentMethod || 'Cash')}</span>
-                    ${isVoid ? '<span class="pill-badge pill-badge--err" style="margin-left:6px;">VOIDED</span>' : ''}
-                    <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${toDate(s.createdAt).toLocaleString()} · ${(s.items || []).length} items · ${esc(s.cashierName || 'Owner')}</div>
-                  </div>
-                  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-                    <strong style="font-family:var(--font-mono);color:var(--brand-cerulean);margin-right:4px;">LKR ${Number(s.totalAmount || 0).toLocaleString('en-US')}</strong>
-                    <button type="button" class="btn btn-soft js-s-reprint" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;">Reprint</button>
-                    <button type="button" class="btn btn-soft js-s-share" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;">Share</button>
-                    ${!isVoid ? `<button type="button" class="btn btn-soft js-s-void" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;color:#DC2626;">Void</button>` : ''}
-                  </div>
+      let listWrap = bodyEl.querySelector('#rep-sales-list');
+      if (!listWrap) {
+        bodyEl.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <input id="rep-sale-q" class="input" type="search" value="${esc(saleQuery)}" placeholder="Search by invoice #, cashier, or payment method..." style="max-width:340px;">
+          </div>
+          <div id="rep-sales-list"></div>
+        `;
+        const sqIn = bodyEl.querySelector('#rep-sale-q');
+        sqIn.addEventListener('input', () => { saleQuery = sqIn.value; render(); });
+        listWrap = bodyEl.querySelector('#rep-sales-list');
+      }
+
+      listWrap.innerHTML = filteredSales.length === 0
+        ? '<div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">No sales found in this period.</div>'
+        : `<div style="display:grid;gap:10px;">${filteredSales.map((s) => {
+            const isVoid = s.status === 'voided';
+            return `
+              <div class="app-card" style="padding:14px 18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;opacity:${isVoid ? 0.65 : 1};">
+                <div>
+                  <strong style="font-family:var(--font-mono);">${esc(s.invoiceNumber || s.id.slice(0, 6))}</strong>
+                  <span class="pill-badge" style="margin-left:6px;">${esc(s.paymentMethod || 'Cash')}</span>
+                  ${isVoid ? '<span class="pill-badge pill-badge--err" style="margin-left:6px;">VOIDED</span>' : ''}
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${toDate(s.createdAt).toLocaleString()} · ${(s.items || []).length} items · ${esc(s.cashierName || 'Owner')}</div>
                 </div>
-              `;
-            }).join('')}</div>`}
-      `;
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                  <strong style="font-family:var(--font-mono);color:var(--brand-cerulean);margin-right:4px;">LKR ${Number(s.totalAmount || 0).toLocaleString('en-US')}</strong>
+                  <button type="button" class="btn btn-soft js-s-reprint" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;">Reprint</button>
+                  <button type="button" class="btn btn-soft js-s-share" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;">Share</button>
+                  ${!isVoid ? `<button type="button" class="btn btn-soft js-s-void" data-id="${esc(s.id)}" style="padding:6px 10px;font-size:11.5px;color:#DC2626;">Void</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
 
-      const sqIn = bodyEl.querySelector('#rep-sale-q');
-      sqIn.addEventListener('input', () => { saleQuery = sqIn.value; render(); });
-
-      bodyEl.querySelectorAll('.js-s-reprint').forEach((b) => {
+      listWrap.querySelectorAll('.js-s-reprint').forEach((b) => {
         b.addEventListener('click', () => {
           const s = sales.find((x) => x.id === b.dataset.id);
           if (s) printDoc(buildSaleDoc(profile, s));
         });
       });
 
-      bodyEl.querySelectorAll('.js-s-share').forEach((b) => {
+      listWrap.querySelectorAll('.js-s-share').forEach((b) => {
         b.addEventListener('click', () => {
           const s = sales.find((x) => x.id === b.dataset.id);
           if (!s) return;
           modalHost.innerHTML = `
             <div class="modal-backdrop">
-              <div class="app-card app-card--accent modal-card view-enter">
+              <div class="app-card app-card--accent modal-card view-enter" role="dialog" aria-modal="true">
                 <h2 style="font-family:var(--font-display);font-size:18px;margin:0 0 10px;">Share ${esc(s.invoiceNumber || 'Bill')}</h2>
                 <div class="field">
                   <label for="sh-phone">Customer Mobile (optional)</label>
@@ -370,11 +376,17 @@ export async function renderReports(container, { profile, isPro = true, navigate
         });
       });
 
-      bodyEl.querySelectorAll('.js-s-void').forEach((b) => {
+      listWrap.querySelectorAll('.js-s-void').forEach((b) => {
         b.addEventListener('click', async () => {
           const s = sales.find((x) => x.id === b.dataset.id);
           if (!s || s.status === 'voided') return;
-          if (!window.confirm(`Void bill ${s.invoiceNumber || s.id}? This will restore stock and reverse credit balance if applicable.`)) return;
+          const ok = await confirmDialog({
+            title: `Void Bill ${s.invoiceNumber || s.id}?`,
+            message: 'This will restore product and service stock and reverse the credit balance if applicable.',
+            confirmText: 'Void Bill',
+            danger: true
+          });
+          if (!ok) return;
           b.disabled = true;
           b.textContent = 'Voiding...';
           try {

@@ -27,7 +27,7 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
               <input id="st-logo-file" type="file" accept="image/*" style="display:none;">
               <button type="button" id="st-logo-pick" class="btn btn-soft">Upload Logo</button>
               <button type="button" id="st-logo-clear" class="btn btn-soft" style="display:none;color:#DC2626;">Remove</button>
-              <img id="st-logo-thumb" alt="Shop logo" style="display:none;height:36px;max-width:110px;object-fit:contain;border:1px solid #E2E8F0;border-radius:6px;padding:2px;background:#fff;">
+              <img id="st-logo-thumb" alt="Shop logo" style="display:none;height:36px;max-width:110px;object-fit:contain;border:1px solid var(--border-subtle,#E2E8F0);border-radius:6px;padding:2px;background:#fff;">
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
               <input id="st-print-logo" type="checkbox" ${getPrintSettings().printLogo ? 'checked' : ''} style="width:16px;height:16px;">

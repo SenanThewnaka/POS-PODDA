@@ -1,4 +1,5 @@
 import { getFirestoreModule, createSecondaryEmployeeAuth } from '../firebase.js';
+import { confirmDialog } from '../ui_dialogs.js?v=20261220c';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -360,7 +361,13 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
 
     listEl.querySelectorAll('.js-stf-del').forEach((b) => {
       b.addEventListener('click', async () => {
-        if (!window.confirm('Remove this counter PIN?')) return;
+        const ok = await confirmDialog({
+          title: 'Remove Counter PIN?',
+          message: 'This staff member will no longer be able to unlock the shared counter with this PIN.',
+          confirmText: 'Remove',
+          danger: true
+        });
+        if (!ok) return;
         await deleteDoc(doc(db, 'shops', shopId, 'roles', b.dataset.id));
       });
     });
