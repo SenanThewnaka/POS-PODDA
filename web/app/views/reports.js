@@ -1,5 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSaleDoc } from '../printing.js?v=20261213b';
+import { printDoc, buildSaleDoc } from '../printing.js?v=20261214b';
 import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261213b';
 
 function esc(s) {

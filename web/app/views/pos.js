@@ -1,6 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity } from '../service_utils.js';
-import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261213b';
+import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261214b';
 import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261213b';
 import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
 

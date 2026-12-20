@@ -1,6 +1,7 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity, calcWeightedAverageCost } from '../service_utils.js';
-import { exportCsv } from '../sharing.js?v=20261213b';
+import { exportCsv } from '../sharing.js?v=20261220a';
+import { generateEan13, renderBarcodeSvg, printBarcodeLabel } from '../barcode_utils.js?v=20261220a';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,6 +42,13 @@ export async function renderInventory(container, { profile, initialFilter = 'all
   let products = [];
   let filter = '';
   let typeFilter = initialFilter; // 'all' | 'unit' | 'weight' | 'service'
+  let invScanStream = null;
+  let invScanRaf = null;
+
+  function stopInvScanner() {
+    if (invScanRaf) { cancelAnimationFrame(invScanRaf); invScanRaf = null; }
+    if (invScanStream) { invScanStream.getTracks().forEach((t) => t.stop()); invScanStream = null; }
+  }
 
   container.innerHTML = `
     <div class="view-enter">
@@ -101,8 +109,12 @@ export async function renderInventory(container, { profile, initialFilter = 'all
               </div>
               <div style="display:grid;grid-template-columns:${stockType === 'weight' ? '1fr 1fr' : '1fr'};gap:10px;">
                 <div class="field">
-                  <label for="p-barcode">Barcode / SKU (Optional)</label>
-                  <input id="p-barcode" class="input" type="text" value="${esc(existing?.barcode || '')}" placeholder="e.g. 4791002">
+                  <label for="p-barcode">Barcode / SKU (Scan, Type, or Generate)</label>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <input id="p-barcode" class="input" type="text" value="${esc(existing?.barcode || '')}" placeholder="Scan or enter barcode" style="flex:1;min-width:0;">
+                    <button type="button" id="p-bc-scan" class="btn btn-soft" style="padding:10px 11px;font-size:12px;white-space:nowrap;">Scan</button>
+                    <button type="button" id="p-bc-gen" class="btn btn-soft" style="padding:10px 11px;font-size:12px;white-space:nowrap;">Generate</button>
+                  </div>
                 </div>
                 ${stockType === 'weight' ? `
                   <div class="field">
@@ -113,6 +125,15 @@ export async function renderInventory(container, { profile, initialFilter = 'all
                     </select>
                   </div>
                 ` : ''}
+              </div>
+              <div id="p-bc-cam-wrap" style="display:none;background:var(--bg-deep);border:1px solid var(--border-medium);border-radius:12px;padding:10px;margin-bottom:12px;text-align:center;">
+                <div id="p-bc-cam-status" style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Starting camera...</div>
+                <video id="p-bc-video" playsinline muted style="width:100%;max-height:190px;border-radius:8px;background:#0F172A;object-fit:cover;"></video>
+                <button type="button" id="p-bc-cam-stop" class="btn btn-ghost" style="margin-top:8px;padding:6px 12px;font-size:12px;">Stop Camera</button>
+              </div>
+              <div id="p-bc-preview-wrap" style="display:none;background:var(--bg-deep);border:1px dashed var(--border-medium);border-radius:12px;padding:10px;margin-bottom:12px;text-align:center;">
+                <div id="p-bc-svg"></div>
+                <button type="button" id="p-bc-print" class="btn btn-soft" style="margin-top:8px;padding:6px 12px;font-size:12px;">Print Barcode Label</button>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
                 <div class="field">
@@ -164,10 +185,98 @@ export async function renderInventory(container, { profile, initialFilter = 'all
 
       modalHost.querySelectorAll('.js-st').forEach((b) => {
         b.addEventListener('click', () => {
+          stopInvScanner();
           stockType = b.dataset.st;
           baseUnit = stockType === 'weight' ? 'kg' : 'pcs';
           draw();
         });
+      });
+
+      const bcIn = modalHost.querySelector('#p-barcode');
+      const bcPreviewWrap = modalHost.querySelector('#p-bc-preview-wrap');
+      const bcSvgEl = modalHost.querySelector('#p-bc-svg');
+      const camWrap = modalHost.querySelector('#p-bc-cam-wrap');
+      const camStatus = modalHost.querySelector('#p-bc-cam-status');
+      const camVideo = modalHost.querySelector('#p-bc-video');
+
+      function syncBarcodePreview() {
+        const val = bcIn.value.trim();
+        if (!val) {
+          bcPreviewWrap.style.display = 'none';
+          bcSvgEl.innerHTML = '';
+          return;
+        }
+        bcSvgEl.innerHTML = renderBarcodeSvg(val);
+        bcPreviewWrap.style.display = 'block';
+      }
+      syncBarcodePreview();
+
+      bcIn.addEventListener('input', syncBarcodePreview);
+      bcIn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (window.posPlayBeep) window.posPlayBeep(true);
+          syncBarcodePreview();
+          const nameIn = modalHost.querySelector('#p-name');
+          const priceIn = modalHost.querySelector('#p-price');
+          if (nameIn && !nameIn.value.trim()) nameIn.focus();
+          else if (priceIn) priceIn.focus();
+        }
+      });
+
+      modalHost.querySelector('#p-bc-gen').addEventListener('click', () => {
+        const code = generateEan13(products.map((p) => p.barcode).filter(Boolean));
+        bcIn.value = code;
+        syncBarcodePreview();
+        if (window.posPlayBeep) window.posPlayBeep(true);
+      });
+
+      modalHost.querySelector('#p-bc-print').addEventListener('click', () => {
+        printBarcodeLabel({
+          code: bcIn.value.trim(),
+          name: modalHost.querySelector('#p-name').value.trim(),
+          price: Number(modalHost.querySelector('#p-price').value || 0)
+        });
+      });
+
+      const closeCam = () => {
+        stopInvScanner();
+        camWrap.style.display = 'none';
+      };
+      modalHost.querySelector('#p-bc-cam-stop').addEventListener('click', closeCam);
+
+      modalHost.querySelector('#p-bc-scan').addEventListener('click', async () => {
+        if (invScanStream) { closeCam(); return; }
+        camWrap.style.display = 'block';
+        if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          camStatus.textContent = 'Camera barcode detection is not supported in this browser. Use Chrome/Android, a USB/Bluetooth scanner, or tap Generate.';
+          return;
+        }
+        camStatus.textContent = 'Starting camera...';
+        try {
+          invScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          camVideo.srcObject = invScanStream;
+          await camVideo.play();
+          camStatus.textContent = 'Point camera at product barcode...';
+          const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code'] });
+          const tick = async () => {
+            if (!invScanStream) return;
+            try {
+              const codes = await detector.detect(camVideo);
+              if (codes && codes.length > 0) {
+                bcIn.value = String(codes[0].rawValue || '').trim();
+                syncBarcodePreview();
+                if (window.posPlayBeep) window.posPlayBeep(true);
+                closeCam();
+                return;
+              }
+            } catch {}
+            invScanRaf = requestAnimationFrame(tick);
+          };
+          invScanRaf = requestAnimationFrame(tick);
+        } catch (err) {
+          camStatus.textContent = err && err.message ? err.message : 'Could not access camera.';
+        }
       });
 
       const unitSel = modalHost.querySelector('#p-unit');
@@ -175,7 +284,7 @@ export async function renderInventory(container, { profile, initialFilter = 'all
         unitSel.addEventListener('change', () => { baseUnit = unitSel.value; });
       }
 
-      modalHost.querySelector('#inv-cancel').addEventListener('click', () => { modalHost.innerHTML = ''; });
+      modalHost.querySelector('#inv-cancel').addEventListener('click', () => { stopInvScanner(); modalHost.innerHTML = ''; });
       const convertBtn = modalHost.querySelector('#inv-convert-srv');
       if (convertBtn && existing) {
         convertBtn.addEventListener('click', async () => {
@@ -205,6 +314,7 @@ export async function renderInventory(container, { profile, initialFilter = 'all
         const errBox = modalHost.querySelector('#inv-form-err');
         errBox.innerHTML = '';
         saveBtn.disabled = true;
+        stopInvScanner();
 
         try {
           const name = modalHost.querySelector('#p-name').value.trim();
@@ -385,6 +495,7 @@ export async function renderInventory(container, { profile, initialFilter = 'all
         e.preventDefault();
         const saveBtn = modalHost.querySelector('#srv-save');
         saveBtn.disabled = true;
+        stopInvScanner();
         try {
           const name = modalHost.querySelector('#srv-name').value.trim();
           const barcode = modalHost.querySelector('#srv-code').value.trim();
@@ -815,5 +926,5 @@ export async function renderInventory(container, { profile, initialFilter = 'all
     }
   });
 
-  return () => unsub();
+  return () => { stopInvScanner(); unsub(); };
 }

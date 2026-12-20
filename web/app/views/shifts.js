@@ -1,5 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildZReportDoc } from '../printing.js?v=20261213b';
+import { printDoc, buildZReportDoc } from '../printing.js?v=20261214b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -1,5 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
-import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261213n';
+import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261214b';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,7 +76,7 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
       <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 4px;">Printing</h2>
       <p style="margin:0 0 16px;font-size:13px;color:var(--text-muted);">Saved on this device. Choose paper, auto-print, and the printer to use.</p>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
         <div class="field">
           <label for="pr-paper">Paper</label>
           <select id="pr-paper" class="input">
@@ -84,6 +84,7 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
             <option value="thermal58" ${s.paper === 'thermal58' ? 'selected' : ''}>Thermal 58mm</option>
             <option value="a4" ${s.paper === 'a4' ? 'selected' : ''}>A4 invoice</option>
           </select>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Auto-fits universal thermal printheads (70mm safe on 80mm rolls, 46mm safe on 58mm rolls).</div>
         </div>
         <div class="field">
           <label for="pr-mode">Print method</label>
@@ -92,7 +93,25 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
             <option value="browser" ${!direct ? 'selected' : ''}>Browser print dialog</option>
           </select>
         </div>
+        ${s.paper !== 'a4' ? `
+          <div class="field">
+            <label for="pr-margin">Side Padding (for printer gap)</label>
+            <select id="pr-margin" class="input">
+              <option value="0" ${Number(s.marginMm || 0) === 0 ? 'selected' : ''}>0mm (Auto Safe)</option>
+              <option value="2" ${Number(s.marginMm || 0) === 2 ? 'selected' : ''}>2mm</option>
+              <option value="4" ${Number(s.marginMm || 0) === 4 ? 'selected' : ''}>4mm</option>
+              <option value="6" ${Number(s.marginMm || 0) === 6 ? 'selected' : ''}>6mm</option>
+            </select>
+          </div>
+        ` : ''}
       </div>
+
+      ${s.paper === 'thermal80' ? `
+        <label style="display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;margin:6px 0;cursor:pointer;">
+          <input id="pr-narrow80" type="checkbox" ${s.narrow80 ? 'checked' : ''} style="width:18px;height:18px;">
+          Narrow 80mm mode (42 cols / 66mm — for older/compact printers)
+        </label>
+      ` : ''}
 
       <label style="display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;margin:6px 0;cursor:pointer;">
         <input id="pr-auto" type="checkbox" ${s.auto ? 'checked' : ''} style="width:18px;height:18px;">
@@ -155,6 +174,10 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
     });
     const modeSel = q('#pr-mode');
     if (modeSel) modeSel.addEventListener('change', (e) => apply({ mode: e.target.value }));
+    const marginSel = q('#pr-margin');
+    if (marginSel) marginSel.addEventListener('change', (e) => apply({ marginMm: Number(e.target.value || 0) }));
+    const narrowChk = q('#pr-narrow80');
+    if (narrowChk) narrowChk.addEventListener('change', (e) => apply({ narrow80: e.target.checked }));
     q('#pr-auto').addEventListener('change', (e) => { savePrintSettings({ auto: e.target.checked }); if (window.showAppToast) window.showAppToast('Printing settings saved.'); });
     q('#pr-drawer').addEventListener('change', (e) => { savePrintSettings({ drawer: e.target.checked }); if (window.showAppToast) window.showAppToast('Printing settings saved.'); });
 

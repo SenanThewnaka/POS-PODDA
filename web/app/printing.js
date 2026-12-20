@@ -9,6 +9,8 @@ const DEFAULTS = {
   auto: false, // print automatically after checkout
   drawer: false, // kick cash drawer on cash sales (direct mode)
   printLogo: true, // print shop logo at top of receipt/invoice
+  marginMm: 0, // extra side padding in mm (0, 2, 4, 6)
+  narrow80: false, // 42 cols / 66mm safe width for compact/older 80mm printers
   transport: 'usb', // 'usb' | 'serial' | 'bluetooth'
   baud: 9600,
   printer: null // { transport, label, vendorId, productId, bleId }
@@ -90,12 +92,13 @@ export function fmtRow(l, r, w) {
   return left.slice(0, room).padEnd(room) + ' ' + right;
 }
 
-export function paperCols(paper) {
-  return paper === 'thermal58' ? 32 : 48;
+export function paperCols(paper, narrow80 = false) {
+  if (paper === 'thermal58') return 32;
+  return narrow80 ? 42 : 48;
 }
 
 export function toEscPos(doc, s) {
-  const w = paperCols(s.paper);
+  const w = paperCols(s.paper, Boolean(s.narrow80));
   const enc = new TextEncoder();
   const out = [0x1b, 0x40]; // initialize
   const add = (t) => { out.push(...enc.encode(ascii(t))); };
@@ -106,7 +109,7 @@ export function toEscPos(doc, s) {
       out.push(0x1b, 0x61, alignMap[l.align || 'left']);
       out.push(0x1b, 0x45, l.bold ? 1 : 0);
       out.push(0x1d, 0x21, l.size === 2 ? 0x11 : 0x00);
-      const chunks = l.size === 2 ? [ascii(l.text)] : wrapText(l.text, w);
+      const chunks = l.size === 2 ? wrapText(l.text, Math.max(8, Math.floor(w / 2))) : wrapText(l.text, w);
       chunks.forEach((c) => { add(c); out.push(0x0a); });
       out.push(0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00);
     } else if (l.t === 'row') {
@@ -136,13 +139,14 @@ export function toEscPos(doc, s) {
 /* Browser printing (thermal paper + A4)                               */
 /* ------------------------------------------------------------------ */
 
-export function toHtml(doc, paper) {
+export function toHtml(doc, paper, settings = getPrintSettings()) {
   const isA4 = paper === 'a4';
-  const width = paper === 'thermal58' ? '54mm' : '72mm';
-  const pageRule = isA4 ? '@page{size:A4;margin:14mm}' : `@page{size:${paper === 'thermal58' ? '58mm' : '80mm'} auto;margin:2mm}`;
+  const s = settings || getPrintSettings();
+  const maxWidth = paper === 'thermal58' ? '46mm' : (s.narrow80 ? '66mm' : '70mm');
+  const extraPad = Math.max(0, Math.min(8, Number(s.marginMm || 0)));
+  const pageRule = isA4 ? '@page{size:A4;margin:14mm}' : `@page{size:${paper === 'thermal58' ? '58mm' : '80mm'} auto;margin:0}`;
   const base = `*{box-sizing:border-box}body{margin:0;color:#000;font-family:${isA4 ? "'Helvetica Neue',Arial,sans-serif" : "'Courier New',monospace"}}`;
-  const s = getPrintSettings();
-  const logo = s.printLogo ? (doc.logo || getShopLogo()) : '';
+  const logo = s.printLogo !== false ? (doc.logo || getShopLogo()) : '';
 
   if (isA4 && doc.invoice) {
     const inv = doc.invoice;
@@ -163,9 +167,9 @@ export function toHtml(doc, paper) {
       <div class="foot">${esc(inv.footer || '')}</div></body></html>`;
   }
 
-  const logoBlock = logo ? `<div style="text-align:center;margin-bottom:6px"><img src="${logo}" alt="Logo" style="max-width:${paper === 'thermal58' ? '36mm' : '48mm'};max-height:54px;object-fit:contain"></div>` : '';
+  const logoBlock = logo ? `<div style="text-align:center;margin-bottom:6px"><img src="${logo}" alt="Logo" style="max-width:${paper === 'thermal58' ? '34mm' : '46mm'};max-height:54px;object-fit:contain"></div>` : '';
   const body = doc.lines.map((l) => {
-    if (l.t === 'text') return `<div style="text-align:${l.align || 'left'};font-weight:${l.bold ? 700 : 400};font-size:${l.size === 2 ? '16px' : '12px'}">${esc(l.text)}</div>`;
+    if (l.t === 'text') return `<div style="text-align:${l.align || 'left'};font-weight:${l.bold ? 700 : 400};font-size:${l.size === 2 ? '15px' : 'inherit'}">${esc(l.text)}</div>`;
     if (l.t === 'row') return `<div style="display:flex;justify-content:space-between;gap:6px;font-weight:${l.bold ? 700 : 400}"><span>${esc(l.left)}</span><span>${esc(l.right)}</span></div>`;
     if (l.t === 'rule') return '<div style="border-top:1px dashed #000;margin:5px 0"></div>';
     if (l.t === 'feed') return `<div style="height:${(l.n || 1) * 8}px"></div>`;
@@ -173,11 +177,11 @@ export function toHtml(doc, paper) {
   }).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>Print</title><style>${pageRule}${base}
-    .sheet{width:${isA4 ? '110mm' : width};margin:0 auto;font-size:12px;line-height:1.35}</style></head><body><div class="sheet">${logoBlock}${body}</div></body></html>`;
+    .sheet{width:100%;max-width:${isA4 ? '110mm' : maxWidth};padding:${isA4 ? '0' : `2mm ${extraPad}mm`};margin:0 auto;font-size:${paper === 'thermal58' ? '11px' : '12px'};line-height:1.35;word-break:break-word}</style></head><body><div class="sheet">${logoBlock}${body}</div></body></html>`;
 }
 
 export function browserPrint(doc, s) {
-  const html = toHtml(doc, s.paper);
+  const html = toHtml(doc, s.paper, s);
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';

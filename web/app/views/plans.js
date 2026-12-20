@@ -1,3 +1,5 @@
+import { getFunctionsModule } from '../firebase.js';
+
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
   quarterly: { label: '3 Months', plus: 4200, pro: 7900, plusNote: 'Save Rs. 300', proNote: 'Save Rs. 800' },
@@ -18,7 +20,32 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-export function renderPlans(container, { profile }) {
+let payhereSdkPromise = null;
+function loadPayHereSdk() {
+  if (typeof window !== 'undefined' && window.payhere && typeof window.payhere.startPayment === 'function') {
+    return Promise.resolve(window.payhere);
+  }
+  if (payhereSdkPromise) return payhereSdkPromise;
+  payhereSdkPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://www.payhere.lk/lib/payhere.js';
+    script.async = true;
+    const timer = setTimeout(() => reject(new Error('PayHere SDK load timeout')), 6000);
+    script.onload = () => {
+      clearTimeout(timer);
+      if (window.payhere && typeof window.payhere.startPayment === 'function') resolve(window.payhere);
+      else reject(new Error('PayHere SDK unavailable'));
+    };
+    script.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error('Could not load PayHere SDK'));
+    };
+    document.head.appendChild(script);
+  });
+  return payhereSdkPromise;
+}
+
+export function renderPlans(container, { profile, onRefreshProfile }) {
   let cycleKey = 'quarterly';
   const currentPlan = (profile.plan || 'trial').toUpperCase();
 
@@ -26,15 +53,15 @@ export function renderPlans(container, { profile }) {
     <div class="view-enter">
       <div class="app-card app-card--accent" style="padding:20px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px;">
         <div style="display:flex;align-items:center;gap:14px;">
-          <img src="assets/3d/shield-pay.png" alt="Upgrade Plan" style="width:58px;height:58px;object-fit:contain;">
+          <img src="assets/3d/shield-pay.png" alt="Secure In-App Payment" style="width:58px;height:58px;object-fit:contain;">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
-              <span class="pill-badge pill-badge--ok" style="font-size:10px;">BANK TRANSFER ACTIVE</span>
-              <span class="pill-badge" style="font-size:10px;">ONLINE PAYMENTS COMING SOON</span>
+              <span class="pill-badge pill-badge--ok" style="font-size:10px;">PAYHERE ONLINE</span>
+              <span class="pill-badge" style="font-size:10px;">HNB BANK TRANSFER</span>
             </div>
-            <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Activate or Upgrade via Bank Transfer (LKR)</h1>
-            <p style="margin:0;font-size:13px;color:var(--text-muted);">Transfer to our HNB account and send your payment receipt on WhatsApp (<strong>${BANK_DETAILS.whatsappDisplay}</strong>) for quick activation. Online Card / LankaQR (PayHere) is coming soon.</p>
+            <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Upgrade or Renew Subscription (LKR)</h1>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay online instantly via <strong>PayHere</strong> (Visa, Mastercard, Amex, LankaQR, FriMi, Genie) or via <strong>Bank Transfer</strong> (HNB Athurugiriya).</p>
           </div>
         </div>
       </div>
@@ -47,6 +74,8 @@ export function renderPlans(container, { profile }) {
           <button type="button" class="cycle-btn" data-cycle="yearly">1 Year <span class="save-pill">Best Value</span></button>
         </div>
       </div>
+
+      <div id="plans-msg" style="margin-bottom:16px;"></div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px;">
         <article class="app-card" style="padding:24px;display:flex;flex-direction:column;">
@@ -63,8 +92,8 @@ export function renderPlans(container, { profile }) {
             <li><span class="check-circle">✓</span>Customer Credit Book (Naya Potha)</li>
             <li><span class="check-circle">✓</span>Supplier GRN Management</li>
           </ul>
-          <button type="button" class="btn btn-primary js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer</button>
-          <button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:.6;cursor:not-allowed;">Online Payment (PayHere) — Coming Soon</button>
+          <button type="button" class="btn btn-primary js-payhere-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>
+          <button type="button" class="btn btn-ghost js-bank-btn" data-tier="plus" style="width:100%;">Pay via Bank Transfer (HNB)</button>
         </article>
 
         <article class="app-card app-card--accent" style="padding:24px;display:flex;flex-direction:column;">
@@ -81,18 +110,18 @@ export function renderPlans(container, { profile }) {
             <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
             <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
           </ul>
-          <button type="button" class="btn btn-primary js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer</button>
-          <button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:.6;cursor:not-allowed;">Online Payment (PayHere) — Coming Soon</button>
+          <button type="button" class="btn btn-primary js-payhere-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>
+          <button type="button" class="btn btn-ghost js-bank-btn" data-tier="pro" style="width:100%;">Pay via Bank Transfer (HNB)</button>
         </article>
       </div>
 
       <div class="app-card" style="margin-top:18px;padding:18px 20px;">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
           <div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">BANK TRANSFER DETAILS</div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">BANK TRANSFER DETAILS (ALTERNATIVE)</div>
             <div style="font-size:14px;font-weight:700;margin-top:4px;">${BANK_DETAILS.accountName} · ${BANK_DETAILS.bank}</div>
             <div style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:2px;">
-              Acc No: <strong>${BANK_DETAILS.accountNo}</strong> · Branch: <strong>${BANK_DETAILS.branch}</strong>
+              Acc No: <strong>${BANK_DETAILS.accountNo}</strong> · Branch: <strong>${BANK_DETAILS.branch}</strong> · WhatsApp: <strong>${BANK_DETAILS.whatsappDisplay}</strong>
             </div>
           </div>
           <button type="button" id="plans-copy-acc" class="btn btn-soft">Copy Account No.</button>
@@ -100,7 +129,7 @@ export function renderPlans(container, { profile }) {
       </div>
 
       <div class="app-card" style="margin-top:14px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        Governed by our
+        Payments are processed securely via PayHere (Visa, Mastercard, Amex, LankaQR, FriMi, Genie) and governed by our
         <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Terms &amp; Conditions</a>,
         <a href="/refund" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Return &amp; Refund Policy</a>, and
         <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Privacy Policy</a>.
@@ -108,6 +137,9 @@ export function renderPlans(container, { profile }) {
     </div>
     <div id="plans-modal-host"></div>
   `;
+
+  const msgBox = container.querySelector('#plans-msg');
+  const modalHost = container.querySelector('#plans-modal-host');
 
   function updatePrices() {
     const c = CYCLES[cycleKey];
@@ -139,7 +171,119 @@ export function renderPlans(container, { profile }) {
     });
   });
 
-  const modalHost = container.querySelector('#plans-modal-host');
+  async function verifySession(checkoutId, attempts = 1) {
+    const { functions, httpsCallable } = await getFunctionsModule();
+    const verifyFn = httpsCallable(functions, 'verifyPaymentSession');
+    for (let i = 0; i < attempts; i++) {
+      const res = await verifyFn({ checkoutId });
+      if (res.data && res.data.status === 'succeeded') return res.data;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 2000));
+    }
+    return null;
+  }
+
+  function openVerifyModal({ checkoutUrl, checkoutId }) {
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
+          <img src="assets/3d/shield-pay.png" alt="Verify Payment" style="width:64px;height:64px;object-fit:contain;margin-bottom:8px;">
+          <h3 style="font-family:var(--font-display);margin:0 0 8px;">Complete &amp; Verify Payment</h3>
+          <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">
+            After completing your PayHere payment, click Verify below to activate your plan immediately.
+          </p>
+          <div id="verify-err" style="margin-bottom:10px;"></div>
+          <button type="button" id="verify-now-btn" class="btn btn-primary" style="width:100%;margin-bottom:10px;">I Have Completed Payment</button>
+          ${checkoutUrl ? `<a href="${esc(checkoutUrl)}" target="_blank" rel="noopener" class="btn btn-ghost" style="width:100%;margin-bottom:10px;">Open PayHere Checkout Page</a>` : ''}
+          <button type="button" id="verify-close" class="btn btn-ghost" style="width:100%;">Cancel</button>
+        </div>
+      </div>
+    `;
+    modalHost.querySelector('#verify-close').addEventListener('click', () => { modalHost.innerHTML = ''; });
+    modalHost.querySelector('#verify-now-btn').addEventListener('click', async () => {
+      const btn = modalHost.querySelector('#verify-now-btn');
+      const errBox = modalHost.querySelector('#verify-err');
+      errBox.innerHTML = '';
+      btn.disabled = true;
+      btn.textContent = 'Verifying...';
+      try {
+        const verified = await verifySession(checkoutId, 2);
+        if (verified) {
+          modalHost.innerHTML = '';
+          msgBox.innerHTML = '<div class="alert-ok">Payment verified! Your subscription is now active.</div>';
+          if (onRefreshProfile) await onRefreshProfile();
+        } else {
+          errBox.innerHTML = '<div class="alert-err">Payment is still pending. Please finish checkout and try again.</div>';
+          btn.disabled = false;
+          btn.textContent = 'I Have Completed Payment';
+        }
+      } catch (err) {
+        errBox.innerHTML = '<div class="alert-err"></div>';
+        errBox.firstElementChild.textContent = err && err.message ? err.message : 'Verification failed.';
+        btn.disabled = false;
+        btn.textContent = 'I Have Completed Payment';
+      }
+    });
+  }
+
+  container.querySelectorAll('.js-payhere-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      msgBox.innerHTML = '';
+      const tier = btn.dataset.tier;
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Connecting to PayHere...';
+
+      try {
+        const { functions, httpsCallable } = await getFunctionsModule();
+        const createFn = httpsCallable(functions, 'createCheckoutSession');
+        const res = await createFn({ tier, cycleKey });
+        const data = res.data || {};
+        if (!data.checkoutId) throw new Error('Could not initialize PayHere checkout.');
+
+        let usedSdk = false;
+        if (data.payherePayload) {
+          try {
+            const ph = await loadPayHereSdk();
+            ph.onCompleted = async (orderId) => {
+              msgBox.innerHTML = '<div class="alert-ok">Payment received! Activating your plan...</div>';
+              try {
+                const verified = await verifySession(orderId || data.checkoutId, 4);
+                if (verified) {
+                  msgBox.innerHTML = '<div class="alert-ok">Payment verified! Your subscription is now active.</div>';
+                  if (onRefreshProfile) await onRefreshProfile();
+                } else {
+                  openVerifyModal({ checkoutUrl: data.checkoutUrl, checkoutId: orderId || data.checkoutId });
+                }
+              } catch {
+                openVerifyModal({ checkoutUrl: data.checkoutUrl, checkoutId: orderId || data.checkoutId });
+              }
+            };
+            ph.onDismissed = () => {
+              msgBox.innerHTML = '<div class="alert-err">PayHere checkout was closed before payment completed.</div>';
+            };
+            ph.onError = (errMsg) => {
+              msgBox.innerHTML = '<div class="alert-err"></div>';
+              msgBox.firstElementChild.textContent = `PayHere error: ${errMsg || 'Payment could not start.'}`;
+            };
+            ph.startPayment(data.payherePayload);
+            usedSdk = true;
+          } catch {}
+        }
+
+        if (!usedSdk) {
+          if (!data.checkoutUrl) throw new Error('Payment service returned an invalid checkout URL.');
+          window.open(data.checkoutUrl, '_blank', 'noopener');
+          openVerifyModal(data);
+        }
+      } catch (err) {
+        msgBox.innerHTML = '<div class="alert-err"></div>';
+        msgBox.firstElementChild.textContent = (err && err.message ? err.message : 'Could not start PayHere checkout.').replace(/Firebase:\s*/i, '');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+  });
 
   function openBankModal(tier) {
     const c = CYCLES[cycleKey];
@@ -183,4 +327,26 @@ export function renderPlans(container, { profile }) {
   container.querySelectorAll('.js-bank-btn').forEach((btn) => {
     btn.addEventListener('click', () => openBankModal(btn.dataset.tier));
   });
+
+  // Handle return_url / cancel_url redirects from PayHere
+  const qs = new URLSearchParams(window.location.search || '');
+  const payStatus = qs.get('payment');
+  const orderId = qs.get('orderId');
+  if (payStatus === 'success' && orderId) {
+    msgBox.innerHTML = '<div class="alert-ok">Verifying your PayHere payment...</div>';
+    verifySession(orderId, 4).then(async (verified) => {
+      if (verified) {
+        msgBox.innerHTML = '<div class="alert-ok">Payment verified! Your subscription is now active.</div>';
+        if (onRefreshProfile) await onRefreshProfile();
+      } else {
+        openVerifyModal({ checkoutId: orderId });
+      }
+      window.history.replaceState(null, '', window.location.pathname + '#plans');
+    }).catch(() => {
+      openVerifyModal({ checkoutId: orderId });
+    });
+  } else if (payStatus === 'cancel') {
+    msgBox.innerHTML = '<div class="alert-err">Payment was cancelled. You can try again anytime or pay via Bank Transfer.</div>';
+    window.history.replaceState(null, '', window.location.pathname + '#plans');
+  }
 }

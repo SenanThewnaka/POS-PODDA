@@ -39,11 +39,18 @@ function getPayHereMerchantSecret() {
   return (payhereMerchantSecret.value() || process.env.PAYHERE_MERCHANT_SECRET || "").trim();
 }
 
+function isPayHereSandbox() {
+  return (process.env.PAYHERE_SANDBOX || "").trim().toLowerCase() === "true";
+}
+
 function getPayHereCheckoutEndpoint() {
-  const isSandbox = (process.env.PAYHERE_SANDBOX || "").trim().toLowerCase() === "true";
-  return isSandbox
+  return isPayHereSandbox()
     ? "https://sandbox.payhere.lk/pay/checkout"
     : "https://www.payhere.lk/pay/checkout";
+}
+
+function getAppBaseUrl() {
+  return (process.env.APP_BASE_URL || "https://pospodda.app").trim().replace(/\/+$/, "");
 }
 
 function getFunctionsBaseUrl() {
@@ -95,7 +102,9 @@ function expiryFromUserData(userData, durationDays) {
  * Callable Function: createCheckoutSession
  * Records a pending PayHere checkout session and returns the server-hosted redirect URL.
  */
-exports.createCheckoutSession = onCall({ cors: true }, async (request) => {
+exports.createCheckoutSession = onCall(
+  { cors: true, secrets: [payhereMerchantSecret] },
+  async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError("unauthenticated", "You must be logged in to initiate a subscription payment.");
   }
@@ -119,9 +128,10 @@ exports.createCheckoutSession = onCall({ cors: true }, async (request) => {
   }
 
   const merchantId = getPayHereMerchantId();
-  if (!merchantId) {
-    console.error("PAYHERE_MERCHANT_ID is not configured.");
-    throw new HttpsError("failed-precondition", "PayHere Merchant ID is not configured on the server.");
+  const merchantSecret = getPayHereMerchantSecret();
+  if (!merchantId || !merchantSecret) {
+    console.error("PAYHERE_MERCHANT_ID or PAYHERE_MERCHANT_SECRET is not configured.");
+    throw new HttpsError("failed-precondition", "PayHere Merchant credentials are not configured on the server.");
   }
 
   const uid = request.auth.uid;
@@ -129,13 +139,31 @@ exports.createCheckoutSession = onCall({ cors: true }, async (request) => {
   const userData = userDoc.exists ? userDoc.data() : {};
 
   const customerName = String(userData.name || request.auth.token.name || "Valued Merchant").substring(0, 100);
-  const customerEmail = String(userData.email || request.auth.token.email || "billing@pospodda.lk").substring(0, 128);
-  const customerPhone = String(userData.mobile || "0770000000").substring(0, 50);
+  const customerEmail = String(userData.email || request.auth.token.email || "billing@pospodda.app").substring(0, 128);
+  const customerPhone = String(userData.mobile || userData.shopMobile || "0770000000").substring(0, 50);
+  const customerAddress = String(userData.shopAddress || "Colombo").substring(0, 200);
+  const customerCity = "Colombo";
 
   const orderId = `sub_${uid.substring(0, 8)}_${Date.now()}`;
   const amountFormatted = planOption.priceLkr.toFixed(2);
+  const appBaseUrl = getAppBaseUrl();
+  const returnUrl = `${appBaseUrl}/app?payment=success&orderId=${encodeURIComponent(orderId)}#plans`;
+  const cancelUrl = `${appBaseUrl}/app?payment=cancel&orderId=${encodeURIComponent(orderId)}#plans`;
+  const notifyUrl = `${getFunctionsBaseUrl()}/paymentsWebhook`;
   const checkoutUrl = `${getFunctionsBaseUrl()}/payhereRedirect?orderId=${encodeURIComponent(orderId)}`;
   const itemDescription = `${tierCatalog.name} - ${planOption.label}`;
+
+  const hash = generatePayHereCheckoutHash({
+    merchantId,
+    orderId,
+    amountFormatted,
+    currency: "LKR",
+    merchantSecret,
+  });
+
+  const nameParts = customerName.trim().split(/\s+/);
+  const firstName = nameParts[0] || "Merchant";
+  const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "User";
 
   await db.collection("subscription_checkouts").doc(orderId).set({
     checkoutId: orderId,
@@ -151,6 +179,8 @@ exports.createCheckoutSession = onCall({ cors: true }, async (request) => {
     customerName,
     customerEmail,
     customerPhone,
+    customerAddress,
+    customerCity,
     status: "open",
     checkoutUrl,
     provider: "payhere",
@@ -164,6 +194,25 @@ exports.createCheckoutSession = onCall({ cors: true }, async (request) => {
     checkoutUrl,
     amountCents: planOption.amountCents,
     status: "open",
+    payherePayload: {
+      sandbox: isPayHereSandbox(),
+      merchant_id: merchantId,
+      return_url: returnUrl,
+      cancel_url: cancelUrl,
+      notify_url: notifyUrl,
+      order_id: orderId,
+      items: itemDescription,
+      amount: amountFormatted,
+      currency: "LKR",
+      hash,
+      first_name: firstName,
+      last_name: lastName,
+      email: customerEmail,
+      phone: customerPhone,
+      address: customerAddress,
+      city: customerCity,
+      country: "Sri Lanka",
+    },
   };
 });
 
@@ -191,9 +240,10 @@ exports.payhereRedirect = onRequest(
       return res.status(404).send("Checkout session not found.");
     }
 
+    const appBaseUrl = getAppBaseUrl();
     const cData = checkoutDoc.data();
     if (cData.status === "completed" || cData.activatedAt) {
-      return res.redirect("https://pospodda.app/");
+      return res.redirect(`${appBaseUrl}/app?payment=success&orderId=${encodeURIComponent(orderId)}#plans`);
     }
 
     const amountFormatted = cData.amountFormatted || (Number(cData.amountCents || 0) / 100).toFixed(2);
@@ -216,8 +266,8 @@ exports.payhereRedirect = onRequest(
 
     const fields = {
       merchant_id: merchantId,
-      return_url: "https://pospodda.app/",
-      cancel_url: "https://pospodda.app/",
+      return_url: `${appBaseUrl}/app?payment=success&orderId=${encodeURIComponent(orderId)}#plans`,
+      cancel_url: `${appBaseUrl}/app?payment=cancel&orderId=${encodeURIComponent(orderId)}#plans`,
       notify_url: notifyUrl,
       order_id: orderId,
       items: cData.itemDescription || "POS Podda Subscription",
@@ -225,10 +275,10 @@ exports.payhereRedirect = onRequest(
       amount: amountFormatted,
       first_name: firstName,
       last_name: lastName,
-      email: cData.customerEmail || "billing@pospodda.lk",
+      email: cData.customerEmail || "billing@pospodda.app",
       phone: cData.customerPhone || "0770000000",
-      address: "303, Godagama Road",
-      city: "Athurugiriya",
+      address: cData.customerAddress || "Colombo",
+      city: cData.customerCity || "Colombo",
       country: "Sri Lanka",
       hash,
     };

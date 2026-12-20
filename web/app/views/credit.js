@@ -1,5 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSettlementDoc } from '../printing.js?v=20261213b';
+import { printDoc, buildSettlementDoc } from '../printing.js?v=20261214b';
 import { sharePdf, openWhatsApp, openSms, formatSettlementText, formatReminderText, buildReminderDoc } from '../sharing.js?v=20261213b';
 import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
 
