@@ -56,13 +56,16 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
           </div>
         </div>
 
-        <aside class="app-card app-card--accent cart-panel">
+        <div class="pos-cart-backdrop" id="pos-cart-backdrop"></div>
+        <aside class="app-card app-card--accent cart-panel" id="pos-cart-panel">
+          <div class="cart-sheet-handle" aria-hidden="true"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Current Bill</h2>
             <div style="display:flex;gap:6px;">
               <button type="button" id="pos-park-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;">Hold</button>
               <button type="button" id="pos-parked-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;">Parked (0)</button>
               <button type="button" id="pos-clear-cart" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;">Clear</button>
+              <button type="button" id="pos-cart-close" class="btn btn-ghost cart-sheet-close" style="padding:6px 10px;font-size:12px;">Hide</button>
             </div>
           </div>
 
@@ -120,6 +123,16 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
         </aside>
       </div>
     </div>
+    <button type="button" id="pos-mobile-cart-bar" class="pos-mobile-cart-bar" aria-label="Open current bill and checkout">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <span id="pos-mob-count" style="display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 7px;border-radius:99px;background:rgba(255,255,255,0.22);font-family:var(--font-mono);font-size:12.5px;font-weight:700;">0</span>
+        <div style="text-align:left;">
+          <div style="font-size:11px;opacity:0.88;font-weight:600;line-height:1.1;">Current Bill</div>
+          <div id="pos-mob-total" style="font-family:var(--font-mono);font-size:14.5px;font-weight:700;line-height:1.2;">LKR 0</div>
+        </div>
+      </div>
+      <span style="font-size:12.5px;font-weight:700;background:#fff;color:var(--brand-cerulean,#2C6B8A);padding:7px 12px;border-radius:99px;white-space:nowrap;">View &amp; Checkout &uarr;</span>
+    </button>
     <div id="pos-modal-host"></div>
   `;
 
@@ -131,8 +144,27 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
   const netEl = container.querySelector('#pos-net-total');
   const vatEl = container.querySelector('#pos-vat');
   const changeEl = container.querySelector('#pos-change');
+  const cartPanel = container.querySelector('#pos-cart-panel');
+  const cartBackdrop = container.querySelector('#pos-cart-backdrop');
+  const mobCountEl = container.querySelector('#pos-mob-count');
+  const mobTotalEl = container.querySelector('#pos-mob-total');
   const parkBtn = container.querySelector('#pos-park-btn');
   const parkedBtn = container.querySelector('#pos-parked-btn');
+
+  let scannerRefreshCart = null;
+  let torchOn = false;
+
+  function openMobileCart() {
+    if (cartPanel) cartPanel.classList.add('is-open');
+    if (cartBackdrop) cartBackdrop.classList.add('is-open');
+  }
+  function closeMobileCart() {
+    if (cartPanel) cartPanel.classList.remove('is-open');
+    if (cartBackdrop) cartBackdrop.classList.remove('is-open');
+  }
+  container.querySelector('#pos-mobile-cart-bar').addEventListener('click', openMobileCart);
+  container.querySelector('#pos-cart-close').addEventListener('click', closeMobileCart);
+  cartBackdrop.addEventListener('click', closeMobileCart);
   const completeBtn = container.querySelector('#pos-complete-btn');
   const discountIn = container.querySelector('#pos-discount');
   const tenderedIn = container.querySelector('#pos-tendered');
@@ -477,7 +509,17 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
 
   function stopScanner() {
     if (scanRaf) { cancelAnimationFrame(scanRaf); scanRaf = null; }
-    if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
+    if (scanStream) {
+      scanStream.getTracks().forEach((t) => {
+        if (torchOn && typeof t.applyConstraints === 'function') {
+          t.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+        }
+        t.stop();
+      });
+      scanStream = null;
+    }
+    torchOn = false;
+    scannerRefreshCart = null;
   }
 
   function calcTotals() {
@@ -536,6 +578,13 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     if (vatEl) vatEl.textContent = `LKR ${vat.toLocaleString('en-US')}`;
     netEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
     changeEl.textContent = `LKR ${change.toLocaleString('en-US')}`;
+    if (mobCountEl) {
+      let itemCount = 0;
+      cart.forEach((it) => { itemCount += it.product.stockType === 'weight' ? 1 : it.qty; });
+      mobCountEl.textContent = String(itemCount);
+    }
+    if (mobTotalEl) mobTotalEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
+    if (typeof scannerRefreshCart === 'function') scannerRefreshCart();
   }
 
   container.querySelectorAll('.js-pf').forEach((b) => {
@@ -732,44 +781,158 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
   });
 
   container.querySelector('#pos-cam-scan').addEventListener('click', async () => {
+    stopScanner();
     modalHost.innerHTML = `
-      <div class="modal-backdrop">
-        <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
-          <h2 style="font-family:var(--font-display);font-size:19px;margin:0 0 8px;">Scan Barcode</h2>
-          <p id="scan-status" style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">Starting camera...</p>
-          <video id="scan-video" playsinline muted style="width:100%;max-height:260px;border-radius:10px;background:#0F172A;object-fit:cover;"></video>
-          <button type="button" id="scan-close" class="btn btn-ghost" style="width:100%;margin-top:12px;">Close</button>
+      <div class="pos-scanner-overlay" role="dialog" aria-label="Continuous Barcode Scanner">
+        <div class="pos-scanner-top">
+          <div class="pos-scanner-bar">
+            <strong style="font-family:var(--font-display);font-size:15px;">Scan Items</strong>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" id="scan-torch" class="btn btn-soft" style="padding:6px 12px;font-size:12px;background:rgba(255,255,255,0.14);color:#F8FAFC;border:1px solid rgba(255,255,255,0.2);">Flash: Off</button>
+              <button type="button" id="scan-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;color:#F8FAFC;border-color:rgba(255,255,255,0.3);">Close</button>
+            </div>
+          </div>
+          <div class="pos-scanner-video-wrap">
+            <video id="scan-video" playsinline muted></video>
+            <div class="pos-scanner-reticle" aria-hidden="true"></div>
+          </div>
+          <div id="scan-status" class="pos-scanner-status">Starting camera...</div>
+        </div>
+        <div class="pos-scanner-bottom">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border-subtle,#E2E8F0);">
+            <strong style="font-family:var(--font-display);font-size:15px;">Scanned Bill (<span id="scan-count">0</span>)</strong>
+            <span style="font-size:11.5px;color:var(--text-muted);">Camera stays open</span>
+          </div>
+          <div id="scan-items" class="pos-scanner-items"></div>
+          <div class="pos-scanner-footer">
+            <div>
+              <div style="font-size:11px;color:var(--text-muted);font-weight:600;">NET TOTAL</div>
+              <div id="scan-total" style="font-family:var(--font-mono);font-size:18px;font-weight:700;color:var(--brand-cerulean);">LKR 0</div>
+            </div>
+            <button type="button" id="scan-checkout" class="btn btn-primary" style="padding:11px 18px;">Done &amp; Checkout</button>
+          </div>
         </div>
       </div>
     `;
-    const closeScan = () => { stopScanner(); modalHost.innerHTML = ''; };
-    modalHost.querySelector('#scan-close').addEventListener('click', closeScan);
+
     const statusEl = modalHost.querySelector('#scan-status');
     const videoEl = modalHost.querySelector('#scan-video');
+    const torchBtn = modalHost.querySelector('#scan-torch');
+    const scanItemsEl = modalHost.querySelector('#scan-items');
+    const scanCountEl = modalHost.querySelector('#scan-count');
+    const scanTotalEl = modalHost.querySelector('#scan-total');
+
+    function setStatus(text, tone = '') {
+      statusEl.textContent = text;
+      statusEl.className = 'pos-scanner-status' + (tone ? ` is-${tone}` : '');
+    }
+
+    function renderScannerBill() {
+      const { net } = calcTotals();
+      let count = 0;
+      cart.forEach((it) => { count += it.product.stockType === 'weight' ? 1 : it.qty; });
+      scanCountEl.textContent = String(count);
+      scanTotalEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
+
+      if (cart.size === 0) {
+        scanItemsEl.innerHTML = '<div style="padding:28px 12px;text-align:center;color:var(--text-muted);font-size:13px;">No items scanned yet. Point the camera at a barcode above to add items.</div>';
+        return;
+      }
+
+      scanItemsEl.innerHTML = Array.from(cart.values()).reverse().map((item) => {
+        const lineTotal = Math.round(item.unitPrice * item.qty * 100) / 100;
+        const qtyLabel = item.product.stockType === 'weight' ? `${item.qty} ${esc(item.unitLabel)}` : `${item.qty}`;
+        return `
+          <div class="cart-row" style="background:var(--bg-deep,#F8FAFC);border-radius:12px;padding:10px 12px;">
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(item.product.name)}</div>
+              <div style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);">LKR ${lineTotal.toLocaleString('en-US')}</div>
+            </div>
+            <div class="qty-controls">
+              <button type="button" class="qty-btn js-sc-qty" data-act="dec" data-k="${esc(item.key)}">-</button>
+              <span style="font-family:var(--font-mono);font-weight:700;min-width:24px;text-align:center;font-size:12px;">${qtyLabel}</span>
+              <button type="button" class="qty-btn js-sc-qty" data-act="inc" data-k="${esc(item.key)}">+</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      scanItemsEl.querySelectorAll('.js-sc-qty').forEach((b) => {
+        b.addEventListener('click', () => {
+          const item = cart.get(b.dataset.k);
+          if (!item) return;
+          const step = item.product.stockType === 'weight' ? 0.25 : 1;
+          if (b.dataset.act === 'inc') item.qty = Number((item.qty + step).toFixed(3));
+          else if (item.qty > step) item.qty = Number((item.qty - step).toFixed(3));
+          else cart.delete(b.dataset.k);
+          renderCart();
+        });
+      });
+    }
+
+    scannerRefreshCart = renderScannerBill;
+    renderScannerBill();
+
+    const closeScan = () => {
+      stopScanner();
+      modalHost.innerHTML = '';
+    };
+    modalHost.querySelector('#scan-close').addEventListener('click', closeScan);
+    modalHost.querySelector('#scan-checkout').addEventListener('click', () => {
+      closeScan();
+      openMobileCart();
+    });
+
+    torchBtn.addEventListener('click', async () => {
+      const track = scanStream && scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
+      if (!track || typeof track.applyConstraints !== 'function') {
+        if (window.showAppToast) window.showAppToast('Flash is not available on this camera.', true);
+        return;
+      }
+      const next = !torchOn;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: next }] });
+        torchOn = next;
+        torchBtn.textContent = torchOn ? 'Flash: On' : 'Flash: Off';
+        torchBtn.style.background = torchOn ? '#F59E0B' : 'rgba(255,255,255,0.14)';
+        torchBtn.style.color = torchOn ? '#0F172A' : '#F8FAFC';
+      } catch {
+        if (window.showAppToast) window.showAppToast('This device/browser does not support camera flash control.', true);
+      }
+    });
 
     if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      statusEl.textContent = 'Camera barcode detection is not supported in this browser. Use Chrome/Android or a USB/Bluetooth scanner.';
+      setStatus('Camera barcode detection is not supported here. Use Chrome on Android or a USB/Bluetooth scanner.', 'warn');
       return;
     }
     try {
       scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       videoEl.srcObject = scanStream;
       await videoEl.play();
-      statusEl.textContent = 'Point camera at a barcode...';
+      setStatus('Point camera at a barcode — keeps scanning continuously.');
       const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code'] });
+      const lastSeen = new Map();
+      const COOLDOWN_MS = 1800;
+
       const tick = async () => {
         if (!scanStream) return;
         try {
           const codes = await detector.detect(videoEl);
           if (codes && codes.length > 0) {
-            const raw = String(codes[0].rawValue || '').trim().toLowerCase();
-            const match = products.find((p) => (p.barcode || '').toLowerCase() === raw);
-            if (match) {
-              closeScan();
-              handleTileTap(match);
-              return;
-            } else {
-              statusEl.textContent = `Scanned "${codes[0].rawValue}" — not found in products.`;
+            const rawOrig = String(codes[0].rawValue || '').trim();
+            const raw = rawOrig.toLowerCase();
+            const now = Date.now();
+            const prevAt = lastSeen.get(raw) || 0;
+            if (raw && now - prevAt >= COOLDOWN_MS) {
+              lastSeen.set(raw, now);
+              const match = products.find((p) => (p.barcode || '').toLowerCase() === raw);
+              if (match) {
+                handleTileTap(match);
+                setStatus(`Added: ${match.name}`, 'ok');
+              } else {
+                if (window.posPlayBeep) window.posPlayBeep(false);
+                setStatus(`Not found: ${rawOrig}`, 'warn');
+              }
             }
           }
         } catch {}
@@ -777,7 +940,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
       };
       scanRaf = requestAnimationFrame(tick);
     } catch (err) {
-      statusEl.textContent = err && err.message ? err.message : 'Could not access camera.';
+      setStatus(err && err.message ? err.message : 'Could not access camera.', 'warn');
     }
   });
 
@@ -883,6 +1046,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
       discountIn.value = '0';
       tenderedIn.value = '';
       renderCart();
+      closeMobileCart();
       const custMobile = customerId ? (customers.find((c) => c.id === customerId)?.mobile || '') : '';
       showReceiptModal(saleData, custMobile);
       maybeAutoPrint(buildSaleDoc(profile, saleData));
