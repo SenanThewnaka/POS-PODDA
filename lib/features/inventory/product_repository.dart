@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sme_buddy/features/auth/auth_repository.dart';
 import 'product_model.dart';
 import 'stock_batch_model.dart';
+import 'stock_adjustment_model.dart';
 
 import 'package:sme_buddy/features/users/user_repository.dart';
 
@@ -11,13 +12,19 @@ final productRepositoryProvider = Provider((ref) {
   if (userProfile == null) {
      throw Exception("ProductRepository accessed without user profile");
   }
-  final repo = ProductRepository(userProfile.shopId);
-  repo.performIntegrityCheck(); // Self-healing
-  return repo;
+  return ProductRepository(userProfile.shopId);
 });
 
 final productsStreamProvider = StreamProvider<List<Product>>((ref) {
   return ref.watch(productRepositoryProvider).productsStream();
+});
+
+final stockAdjustmentsStreamProvider = StreamProvider.autoDispose<List<StockAdjustment>>((ref) {
+  return ref.watch(productRepositoryProvider).getStockAdjustmentsStream();
+});
+
+final expiringBatchesProvider = FutureProvider.autoDispose<List<ExpiringBatchInfo>>((ref) {
+  return ref.watch(productRepositoryProvider).getExpiringBatches();
 });
 
 
@@ -30,7 +37,7 @@ class ProductRepository {
       FirebaseFirestore.instance.collection('users').doc(userId).collection('products');
   
   // NOTE: Original _firestore reference for transactions is fine, but we need updated paths inside transactions.
-  final _firestore = FirebaseFirestore.instance;
+  FirebaseFirestore get _firestore => FirebaseFirestore.instance;
 
   Stream<List<Product>> productsStream() {
     // Fetch ALL and filter client-side to handle legacy data (missing isActive field implies true)
@@ -57,6 +64,16 @@ class ProductRepository {
     final snapshot = await _collection.where('barcode', isEqualTo: barcode).limit(1).get();
     if (snapshot.docs.isNotEmpty) {
       final doc = snapshot.docs.first;
+      final data = doc.data() as Map<String, dynamic>;
+      data['id'] = doc.id;
+      return Product.fromMap(data);
+    }
+    return null;
+  }
+
+  Future<Product?> getProductById(String id) async {
+    final doc = await _collection.doc(id).get();
+    if (doc.exists) {
       final data = doc.data() as Map<String, dynamic>;
       data['id'] = doc.id;
       return Product.fromMap(data);
@@ -149,6 +166,60 @@ class ProductRepository {
     }
     
     return product.copyWith(id: docRef.id);
+  }
+
+  Future<int> batchAddProducts(List<Product> products) async {
+    if (products.isEmpty) return 0;
+
+    // 1. Fetch existing barcodes in this shop to avoid inserting duplicates
+    final existingSnap = await _collection.get();
+    final existingBarcodes = <String>{};
+    for (final doc in existingSnap.docs) {
+      final data = doc.data() as Map<String, dynamic>;
+      final bc = data['barcode'];
+      if (bc != null && bc.toString().trim().isNotEmpty) {
+        existingBarcodes.add(bc.toString().trim());
+      }
+    }
+
+    final toAdd = products.where((p) {
+      if (p.barcode == null || p.barcode!.trim().isEmpty) return true;
+      return !existingBarcodes.contains(p.barcode!.trim());
+    }).toList();
+
+    if (toAdd.isEmpty) return 0;
+
+    // Chunk in batches of 200 (Firestore limit is 500 operations per batch)
+    const chunkSize = 200;
+    for (var i = 0; i < toAdd.length; i += chunkSize) {
+      final end = (i + chunkSize < toAdd.length) ? i + chunkSize : toAdd.length;
+      final chunk = toAdd.sublist(i, end);
+      final writeBatch = _firestore.batch();
+
+      for (final prod in chunk) {
+        final docRef = _collection.doc();
+        final data = prod.toMap();
+        data['id'] = docRef.id;
+        writeBatch.set(docRef, data);
+
+        if (prod.currentStock > 0) {
+          final batchRef = docRef.collection('batches').doc();
+          final stockBatch = StockBatch(
+            id: batchRef.id,
+            productId: docRef.id,
+            costPrice: prod.costPrice,
+            sellingPrice: prod.sellingPrice,
+            currentStock: prod.currentStock,
+            createdAt: DateTime.now(),
+            isActive: true,
+          );
+          writeBatch.set(batchRef, stockBatch.toMap());
+        }
+      }
+      await writeBatch.commit();
+    }
+
+    return toAdd.length;
   }
 
   Future<void> migrateLegacyStock(String productId, StockBatch batch) async {
@@ -317,30 +388,26 @@ class ProductRepository {
   }
 
   Future<void> processSale(List<BatchSaleItem> items) async {
-    // 1. PRE-FETCH: Get all active batches for involved products
+    // 1. PRE-FETCH: Get all active batches and product states concurrently
     Map<String, List<StockBatch>> productBatches = {};
-    
-    // We need to fetch batches AND products to do logic
-    // Let's fetch them now.
-    
-    for (var item in items) {
-       // Get active batches sorted by date (FIFO)
-       final batches = await getPosBatches(item.productId);
-       // FIX: Do NOT filter by price. Stock is physical. Deduct from oldest batch.
-       productBatches[item.productId] = batches;
-    }
-
-    // 2. READ CURRENT PRODUCT STATES (Aggregates)
-    // We need this to update the total 'currentStock'
     Map<String, Product> productMap = {};
-    for (var item in items) {
-       final doc = await _collection.doc(item.productId).get();
+
+    // Deduplicate in case multiple cart items point to the same product
+    final uniqueProductIds = items.map((e) => e.productId).toSet();
+
+    await Future.wait(uniqueProductIds.map((productId) async {
+       // A. Fetch active batches sorted by date (FIFO)
+       final batches = await getPosBatches(productId);
+       productBatches[productId] = batches;
+
+       // B. Fetch product state (Aggregate)
+       final doc = await _collection.doc(productId).get();
        if (doc.exists) {
           final data = doc.data() as Map<String, dynamic>;
           data['id'] = doc.id;
-          productMap[item.productId] = Product.fromMap(data);
+          productMap[productId] = Product.fromMap(data);
        }
-    }
+    }));
 
     // 3. PREPARE WRITE BATCH
     final writeBatch = _firestore.batch();
@@ -348,6 +415,11 @@ class ProductRepository {
     for (var item in items) {
        if (!productMap.containsKey(item.productId)) continue;
        Product product = productMap[item.productId]!;
+       
+       // Non-inventory / Service items do not track physical stock and should never go negative
+       if (product.isService) {
+         continue;
+       }
        
        // A. Deduct Aggregate
        // We can use FieldValue.increment for safety, no need to calc manually from 'product' snapshot 
@@ -487,6 +559,144 @@ class ProductRepository {
        }
     }
     return lowStock;
+  }
+
+  CollectionReference get _adjustmentsCollection => FirebaseFirestore.instance
+      .collection('shops')
+      .doc(userId)
+      .collection('stock_adjustments');
+
+  Stream<List<StockAdjustment>> getStockAdjustmentsStream() {
+    return _adjustmentsCollection
+        .orderBy('adjustedAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((doc) => StockAdjustment.fromMap(doc.data() as Map<String, dynamic>, id: doc.id))
+            .toList());
+  }
+
+  Future<void> recordStockAdjustment({
+    required Product product,
+    required double quantityChange,
+    required String reason,
+    String? batchId,
+    String? notes,
+    String? adjustedById,
+    String? adjustedByName,
+  }) async {
+    if (quantityChange == 0) {
+      throw Exception("Adjustment quantity cannot be zero.");
+    }
+
+    final productRef = _collection.doc(product.id);
+    final adjRef = _adjustmentsCollection.doc();
+
+    List<StockBatch> activeBatches = [];
+    if (batchId == null && quantityChange < 0) {
+      activeBatches = await getActiveBatches(product.id);
+    }
+
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final prodSnap = await transaction.get(productRef);
+      if (!prodSnap.exists) {
+        throw Exception("Product not found.");
+      }
+      final prodData = prodSnap.data() as Map<String, dynamic>;
+      final double previousStock = (prodData['currentStock'] ?? 0.0).toDouble();
+      final double newStock = (previousStock + quantityChange).clamp(0.0, double.infinity);
+
+      DocumentSnapshot? specificBatchSnap;
+      DocumentReference? specificBatchRef;
+      if (batchId != null && batchId.isNotEmpty) {
+        specificBatchRef = productRef.collection('batches').doc(batchId);
+        specificBatchSnap = await transaction.get(specificBatchRef);
+      }
+
+      transaction.update(productRef, {'currentStock': newStock});
+
+      if (specificBatchRef != null && specificBatchSnap != null && specificBatchSnap.exists) {
+        final bData = specificBatchSnap.data() as Map<String, dynamic>;
+        final double oldBatchStock = (bData['currentStock'] ?? 0.0).toDouble();
+        final double newBatchStock = (oldBatchStock + quantityChange).clamp(0.0, double.infinity);
+        transaction.update(specificBatchRef, {
+          'currentStock': newBatchStock,
+          if (newBatchStock <= 0.0001) 'isActive': false,
+        });
+      } else if (quantityChange < 0 && activeBatches.isNotEmpty) {
+        double remainingToDeduct = -quantityChange;
+        for (final batch in activeBatches) {
+          if (remainingToDeduct <= 0.0001) break;
+          final double take = remainingToDeduct < batch.currentStock ? remainingToDeduct : batch.currentStock;
+          final double left = (batch.currentStock - take).clamp(0.0, double.infinity);
+          final bRef = productRef.collection('batches').doc(batch.id);
+          transaction.update(bRef, {
+            'currentStock': left,
+            if (left <= 0.0001) 'isActive': false,
+          });
+          remainingToDeduct -= take;
+        }
+      }
+
+      final double costImpact = quantityChange.abs() * product.costPrice;
+      final adjustment = StockAdjustment(
+        id: adjRef.id,
+        productId: product.id,
+        productName: product.name,
+        batchId: batchId,
+        quantityChange: quantityChange,
+        previousStock: previousStock,
+        newStock: newStock,
+        reason: reason,
+        notes: notes?.trim().isEmpty == true ? null : notes?.trim(),
+        costImpact: costImpact,
+        adjustedAt: DateTime.now(),
+        adjustedById: adjustedById,
+        adjustedByName: adjustedByName,
+      );
+      transaction.set(adjRef, adjustment.toMap());
+    });
+  }
+
+  Future<List<ExpiringBatchInfo>> getExpiringBatches({int withinDays = 30}) async {
+    final prodSnap = await _collection.where('isActive', isEqualTo: true).get();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final cutoff = today.add(Duration(days: withinDays));
+
+    final List<ExpiringBatchInfo> results = [];
+
+    for (final pDoc in prodSnap.docs) {
+      final pData = pDoc.data() as Map<String, dynamic>;
+      pData['id'] = pDoc.id;
+      final product = Product.fromMap(pData);
+      if (product.isService) continue;
+
+      final batchesSnap = await _collection
+          .doc(product.id)
+          .collection('batches')
+          .where('currentStock', isGreaterThan: 0)
+          .get();
+
+      for (final bDoc in batchesSnap.docs) {
+        final bData = bDoc.data();
+        bData['id'] = bDoc.id;
+        final batch = StockBatch.fromMap(bData);
+        if (!batch.isActive || batch.expiryDate == null) continue;
+
+        final expDay = DateTime(batch.expiryDate!.year, batch.expiryDate!.month, batch.expiryDate!.day);
+        if (!expDay.isAfter(cutoff)) {
+          final daysLeft = expDay.difference(today).inDays;
+          results.add(ExpiringBatchInfo(
+            product: product,
+            batch: batch,
+            daysUntilExpiry: daysLeft,
+          ));
+        }
+      }
+    }
+
+    results.sort((a, b) => a.daysUntilExpiry.compareTo(b.daysUntilExpiry));
+    return results;
   }
 }
 
