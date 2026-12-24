@@ -974,12 +974,12 @@
     justify-content: center;
   }
 }
-}
 
 .pw-wrap {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
 }
 .pw-wrap .input {
   padding-right: 42px;
