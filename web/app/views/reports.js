@@ -1,8 +1,9 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSaleDoc } from '../printing.js?v=20261224c';
-import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261224c';
+import { printDoc, browserPrint, buildSaleDoc } from '../printing.js?v=20261224e';
+import { sharePdf, downloadPdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261224e';
 import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
 import { esc, validateText } from '../validation.js?v=20261224c';
+import { computeSriLankaPnL, buildPnLPdfDoc, buildPnLCsvRows, fmtAccounting } from '../pnl_accounting.js?v=20261224e';
 
 function toDate(v) {
   if (!v) return new Date();
@@ -154,49 +155,120 @@ export async function renderReports(container, { profile, isPro = true, navigate
     }
 
     if (subTab === 'pnl') {
-      let revenue = 0, cogs = 0, cashT = 0, cardT = 0, credT = 0;
-      fSales.forEach((s) => {
-        const amt = Number(s.totalAmount || 0);
-        revenue += amt;
-        const pm = (s.paymentMethod || 'Cash').toLowerCase();
-        if (pm === 'card') cardT += amt;
-        else if (pm === 'credit') credT += amt;
-        else cashT += amt;
+      const pnl = computeSriLankaPnL({ sales: fSales, expenses: fExps, grns: fGrns, range });
+      const maxBar = Math.max(1, pnl.totalCollected);
 
-        (s.items || []).forEach((it) => {
-          cogs += Number(it.costPrice || 0) * Number(it.quantity || 1);
-        });
-      });
-      const totalExp = fExps.reduce((a, x) => a + Number(x.amount || 0), 0);
-      const grossProfit = revenue - cogs;
-      const netProfit = grossProfit - totalExp;
-      const maxBar = Math.max(1, revenue);
-
-      const grnTotal = fGrns.reduce((a, g) => a + Number(g.totalCost || 0), 0);
-      const grnPaid = fGrns.reduce((a, g) => a + Number(g.amountPaid ?? g.totalCost ?? 0), 0);
-      const grnOwed = Math.max(0, grnTotal - grnPaid);
+      const expRowHtml = (x) => `
+        <tr style="border-bottom:1px solid var(--border-subtle);">
+          <td style="padding:6px 4px 6px 24px;color:var(--text-muted);">${esc(x.category)}</td>
+          <td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(x.amount, { deduct: true })}</td>
+        </tr>`;
 
       bodyEl.innerHTML = `
         <div class="kpi-grid">
           <div class="app-card app-card--accent kpi-card">
-            <span class="kpi-label">Gross Revenue</span>
-            <span class="kpi-value" style="color:var(--brand-cerulean);">LKR ${revenue.toLocaleString('en-US')}</span>
-            <span class="kpi-sub">${fSales.length} completed bills</span>
+            <span class="kpi-label">Net Revenue (excl. VAT)</span>
+            <span class="kpi-value" style="color:var(--brand-cerulean);">LKR ${pnl.netRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span class="kpi-sub">${pnl.billCount} completed bills</span>
           </div>
           <div class="app-card kpi-card">
-            <span class="kpi-label">Cost of Goods (COGS)</span>
-            <span class="kpi-value ${maskCls}">LKR ${Math.round(cogs).toLocaleString('en-US')}</span>
-            <span class="kpi-sub">Weighted product &amp; service cost</span>
+            <span class="kpi-label">Cost of Sales (COGS)</span>
+            <span class="kpi-value ${maskCls}">LKR ${pnl.cogs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span class="kpi-sub">Gross Margin: ${pnl.grossMarginPct.toFixed(1)}%</span>
           </div>
           <div class="app-card kpi-card">
             <span class="kpi-label">Operating Expenses</span>
-            <span class="kpi-value">LKR ${totalExp.toLocaleString('en-US')}</span>
-            <span class="kpi-sub">${fExps.length} expense entries</span>
+            <span class="kpi-value">LKR ${pnl.totalOperatingExpenses.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span class="kpi-sub">${pnl.expenseCount} expense entries</span>
           </div>
           <div class="app-card app-card--accent kpi-card">
-            <span class="kpi-label">Net Profit</span>
-            <span class="kpi-value ${maskCls}" style="color:${netProfit >= 0 ? 'var(--accent-emerald)' : 'var(--accent-red)'};">LKR ${Math.round(netProfit).toLocaleString('en-US')}</span>
-            <span class="kpi-sub">Gross Profit - Expenses</span>
+            <span class="kpi-label">${pnl.netProfitBeforeTax >= 0 ? 'Net Profit' : 'Net Loss'} Before Tax</span>
+            <span class="kpi-value ${maskCls}" style="color:${pnl.netProfitBeforeTax >= 0 ? 'var(--accent-emerald)' : 'var(--accent-red)'};">LKR ${fmtAccounting(pnl.netProfitBeforeTax)}</span>
+            <span class="kpi-sub">Net Margin: ${pnl.netMarginPct.toFixed(1)}%</span>
+          </div>
+        </div>
+
+        <div class="app-card app-card--accent" style="padding:22px;margin-bottom:16px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+            <div>
+              <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Statement of Profit or Loss</h2>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-muted);">
+                ${esc(profile.shopName || 'POS Podda')} · ${esc(pnl.periodLabel)} · SLFRS for SMEs (Sri Lanka)
+              </p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="pnl-dl-pdf" class="btn btn-primary" style="padding:8px 14px;font-size:12.5px;">Download PDF</button>
+              <button type="button" id="pnl-dl-csv" class="btn btn-soft" style="padding:8px 14px;font-size:12.5px;">Download CSV</button>
+              <button type="button" id="pnl-print-a4" class="btn btn-ghost" style="padding:8px 14px;font-size:12.5px;">Print A4</button>
+            </div>
+          </div>
+
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+              <thead>
+                <tr style="border-bottom:2px solid var(--border-subtle);text-align:left;">
+                  <th style="padding:8px 4px;font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">DESCRIPTION</th>
+                  <th style="padding:8px 4px;text-align:right;font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">LKR</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="2" style="padding:10px 4px 4px;font-weight:700;">Revenue</td></tr>
+                <tr style="border-bottom:1px solid var(--border-subtle);">
+                  <td style="padding:6px 4px 6px 16px;">Gross Sales (${pnl.billCount} bills)</td>
+                  <td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.grossSales)}</td>
+                </tr>
+                <tr style="border-bottom:1px solid var(--border-subtle);">
+                  <td style="padding:6px 4px 6px 16px;color:var(--text-muted);">Less: Sales Discounts</td>
+                  <td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.salesDiscounts, { deduct: true })}</td>
+                </tr>
+                <tr style="border-bottom:1px solid var(--border-subtle);font-weight:700;">
+                  <td style="padding:8px 4px;">Net Revenue (Turnover)</td>
+                  <td style="padding:8px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.netRevenue)}</td>
+                </tr>
+                <tr style="border-bottom:1px solid var(--border-subtle);">
+                  <td style="padding:8px 4px;color:var(--text-muted);">Less: Cost of Sales (COGS)</td>
+                  <td class="${maskCls}" style="padding:8px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.cogs, { deduct: true })}</td>
+                </tr>
+                <tr style="border-bottom:2px solid var(--border-subtle);font-weight:700;">
+                  <td style="padding:8px 4px;">Gross Profit (${pnl.grossMarginPct.toFixed(1)}%)</td>
+                  <td class="${maskCls}" style="padding:8px 4px;text-align:right;font-family:var(--font-mono);color:var(--brand-cerulean);">${fmtAccounting(pnl.grossProfit)}</td>
+                </tr>
+
+                <tr><td colspan="2" style="padding:12px 4px 4px;font-weight:700;">Less: Operating Expenses</td></tr>
+                <tr><td colspan="2" style="padding:4px 4px 2px 12px;font-size:12.5px;font-weight:600;color:var(--text-muted);">Administrative Expenses</td></tr>
+                ${pnl.adminExpenses.items.length
+                  ? pnl.adminExpenses.items.map(expRowHtml).join('')
+                  : '<tr style="border-bottom:1px solid var(--border-subtle);"><td style="padding:6px 4px 6px 24px;color:var(--text-muted);">None recorded</td><td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">0.00</td></tr>'}
+                <tr style="border-bottom:1px solid var(--border-subtle);font-weight:600;">
+                  <td style="padding:6px 4px 6px 12px;">Subtotal Administrative Expenses</td>
+                  <td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.adminExpenses.total, { deduct: true })}</td>
+                </tr>
+
+                <tr><td colspan="2" style="padding:8px 4px 2px 12px;font-size:12.5px;font-weight:600;color:var(--text-muted);">Selling &amp; Distribution Expenses</td></tr>
+                ${pnl.sellingExpenses.items.length
+                  ? pnl.sellingExpenses.items.map(expRowHtml).join('')
+                  : '<tr style="border-bottom:1px solid var(--border-subtle);"><td style="padding:6px 4px 6px 24px;color:var(--text-muted);">None recorded</td><td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">0.00</td></tr>'}
+                <tr style="border-bottom:1px solid var(--border-subtle);font-weight:600;">
+                  <td style="padding:6px 4px 6px 12px;">Subtotal Selling &amp; Distribution Expenses</td>
+                  <td style="padding:6px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.sellingExpenses.total, { deduct: true })}</td>
+                </tr>
+
+                <tr style="border-bottom:2px solid var(--border-subtle);font-weight:700;">
+                  <td style="padding:8px 4px;">Total Operating Expenses</td>
+                  <td style="padding:8px 4px;text-align:right;font-family:var(--font-mono);">${fmtAccounting(pnl.totalOperatingExpenses, { deduct: true })}</td>
+                </tr>
+
+                <tr style="border-bottom:3px double var(--text-primary);font-weight:800;font-size:15px;">
+                  <td style="padding:10px 4px;">${pnl.netProfitBeforeTax >= 0 ? 'Net Profit' : 'Net Loss'} Before Tax (${pnl.netMarginPct.toFixed(1)}%)</td>
+                  <td class="${maskCls}" style="padding:10px 4px;text-align:right;font-family:var(--font-mono);color:${pnl.netProfitBeforeTax >= 0 ? 'var(--accent-emerald)' : 'var(--accent-red)'};">${fmtAccounting(pnl.netProfitBeforeTax)}</td>
+                </tr>
+
+                <tr>
+                  <td style="padding:10px 4px 4px;font-size:12.5px;color:var(--text-muted);">Memo: Output VAT Collected (Payable to IRD · excluded from Revenue)</td>
+                  <td style="padding:10px 4px 4px;text-align:right;font-family:var(--font-mono);font-size:12.5px;color:var(--text-muted);">${fmtAccounting(pnl.outputVat)}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -204,19 +276,19 @@ export async function renderReports(container, { profile, isPro = true, navigate
           <div class="app-card" style="padding:22px;display:grid;gap:14px;">
             <div style="display:flex;align-items:center;gap:12px;">
               <img src="assets/3d/analytics-chart.png" alt="Analytics" style="width:44px;height:44px;object-fit:contain;">
-              <h2 style="font-family:var(--font-display);font-size:17px;margin:0;">Payment Channel Breakdown</h2>
+              <h2 style="font-family:var(--font-display);font-size:17px;margin:0;">Payment Channel Breakdown (incl. VAT)</h2>
             </div>
             <div>
-              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Cash Sales</span><strong style="font-family:var(--font-mono);">LKR ${cashT.toLocaleString('en-US')}</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((cashT / maxBar) * 100)}%;"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Cash Sales</span><strong style="font-family:var(--font-mono);">LKR ${pnl.cashSales.toLocaleString('en-US')}</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((pnl.cashSales / maxBar) * 100)}%;"></div></div>
             </div>
             <div>
-              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Card Sales</span><strong style="font-family:var(--font-mono);">LKR ${cardT.toLocaleString('en-US')}</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((cardT / maxBar) * 100)}%;"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Card Sales</span><strong style="font-family:var(--font-mono);">LKR ${pnl.cardSales.toLocaleString('en-US')}</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((pnl.cardSales / maxBar) * 100)}%;"></div></div>
             </div>
             <div>
-              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Credit (Naya Potha)</span><strong style="font-family:var(--font-mono);">LKR ${credT.toLocaleString('en-US')}</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((credT / maxBar) * 100)}%;"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Credit (Naya Potha)</span><strong style="font-family:var(--font-mono);">LKR ${pnl.creditSales.toLocaleString('en-US')}</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((pnl.creditSales / maxBar) * 100)}%;"></div></div>
             </div>
           </div>
 
@@ -226,20 +298,31 @@ export async function renderReports(container, { profile, isPro = true, navigate
               <h2 style="font-family:var(--font-display);font-size:17px;margin:0;">Stock Purchases (GRN &amp; Quick Buy)</h2>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13.5px;padding:8px 0;border-bottom:1px solid var(--border-subtle);">
-              <span style="color:var(--text-muted);">Total Purchased (${fGrns.length} deliveries)</span>
-              <strong style="font-family:var(--font-mono);">LKR ${grnTotal.toLocaleString('en-US')}</strong>
+              <span style="color:var(--text-muted);">Total Purchased (${pnl.grnCount} deliveries)</span>
+              <strong style="font-family:var(--font-mono);">LKR ${pnl.grnTotal.toLocaleString('en-US')}</strong>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13.5px;padding:8px 0;border-bottom:1px solid var(--border-subtle);">
               <span style="color:var(--text-muted);">Cash Paid to Suppliers</span>
-              <strong style="font-family:var(--font-mono);color:var(--accent-emerald);">LKR ${grnPaid.toLocaleString('en-US')}</strong>
+              <strong style="font-family:var(--font-mono);color:var(--accent-emerald);">LKR ${pnl.grnPaid.toLocaleString('en-US')}</strong>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13.5px;padding:8px 0;">
               <span style="color:var(--text-muted);">Unpaid Supplier Credit</span>
-              <strong style="font-family:var(--font-mono);color:${grnOwed > 0 ? 'var(--accent-amber)' : 'var(--text-primary)'};">LKR ${grnOwed.toLocaleString('en-US')}</strong>
+              <strong style="font-family:var(--font-mono);color:${pnl.grnOwed > 0 ? 'var(--accent-amber)' : 'var(--text-primary)'};">LKR ${pnl.grnOwed.toLocaleString('en-US')}</strong>
             </div>
           </div>
         </div>
       `;
+
+      bodyEl.querySelector('#pnl-dl-pdf').addEventListener('click', () => {
+        downloadPdf(buildPnLPdfDoc(profile, pnl), `profit-and-loss-${range}.pdf`);
+      });
+      bodyEl.querySelector('#pnl-dl-csv').addEventListener('click', () => {
+        const csv = buildPnLCsvRows(profile, pnl);
+        exportCsv(`profit-and-loss-${range}.csv`, csv.headers, csv.rows);
+      });
+      bodyEl.querySelector('#pnl-print-a4').addEventListener('click', () => {
+        browserPrint(buildPnLPdfDoc(profile, pnl), { paper: 'a4', printLogo: true });
+      });
       return;
     }
 
@@ -479,13 +562,9 @@ export async function renderReports(container, { profile, isPro = true, navigate
       exportCsv(`product-pnl-${range}.csv`, ['Product', 'Qty Sold', 'Revenue', 'COGS', 'Profit'],
         Array.from(pMap.values()).map((r) => [r.name, r.qty, r.rev, r.cogs, r.rev - r.cogs]));
     } else {
-      let rev = 0, cogs = 0, expTot = 0, grnTot = 0;
-      fSales.forEach((s) => { rev += Number(s.totalAmount || 0); (s.items || []).forEach((it) => { cogs += Number(it.costPrice || 0) * Number(it.quantity || 0); }); });
-      fExps.forEach((e) => { expTot += Number(e.amount || 0); });
-      fGrns.forEach((g) => { grnTot += Number(g.totalAmount || 0); });
-      exportCsv(`pnl-${range}.csv`, ['Metric', 'Amount (LKR)'], [
-        ['Revenue', rev], ['COGS', cogs], ['Gross Profit', rev - cogs], ['Operating Expenses', expTot], ['Net Profit', (rev - cogs) - expTot], ['GRN Stock Purchases', grnTot]
-      ]);
+      const pnl = computeSriLankaPnL({ sales: fSales, expenses: fExps, grns: fGrns, range });
+      const csv = buildPnLCsvRows(profile, pnl);
+      exportCsv(`profit-and-loss-${range}.csv`, csv.headers, csv.rows);
     }
   });
   const maskBtn = container.querySelector('#rep-mask-btn');

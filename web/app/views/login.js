@@ -1,5 +1,8 @@
 import { getAuthModule } from '../firebase.js';
 
+const EYE_OPEN_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.4 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.6 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>';
+
 export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
   const hash = (window.location.hash || '').toLowerCase();
   const qs = new URLSearchParams(window.location.search || '');
@@ -52,11 +55,17 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
           </div>
           <div class="field">
             <label for="auth-pass">Password</label>
-            <input id="auth-pass" class="input" type="password" autocomplete="current-password" required minlength="6" placeholder="Minimum 6 characters">
+            <div class="pw-wrap">
+              <input id="auth-pass" class="input" type="password" autocomplete="current-password" required minlength="6" placeholder="Minimum 6 characters">
+              <button type="button" class="pw-toggle" data-target="auth-pass" aria-label="Show password" aria-pressed="false">${EYE_OPEN_SVG}</button>
+            </div>
           </div>
           <div id="confirm-pass-field" class="field" style="display:none;">
             <label for="auth-pass2">Confirm Password</label>
-            <input id="auth-pass2" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter password">
+            <div class="pw-wrap">
+              <input id="auth-pass2" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter password">
+              <button type="button" class="pw-toggle" data-target="auth-pass2" aria-label="Show password" aria-pressed="false">${EYE_OPEN_SVG}</button>
+            </div>
           </div>
           <div id="forgot-row" style="text-align:right;margin:-4px 0 14px;">
             <button type="button" id="forgot-btn" style="background:none;border:none;color:var(--brand-cerulean);font-size:12.5px;font-weight:700;cursor:pointer;">Forgot Password?</button>
@@ -110,7 +119,30 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
     feedback.firstElementChild.textContent = text;
   }
 
+  function resetPasswordToggles() {
+    container.querySelectorAll('.pw-toggle').forEach((btn) => {
+      const target = container.querySelector('#' + btn.dataset.target);
+      if (target) target.type = 'password';
+      btn.innerHTML = EYE_OPEN_SVG;
+      btn.setAttribute('aria-label', 'Show password');
+      btn.setAttribute('aria-pressed', 'false');
+    });
+  }
+
+  container.querySelectorAll('.pw-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = container.querySelector('#' + btn.dataset.target);
+      if (!target) return;
+      const show = target.type === 'password';
+      target.type = show ? 'text' : 'password';
+      btn.innerHTML = show ? EYE_OFF_SVG : EYE_OPEN_SVG;
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    });
+  });
+
   function applyMode(nextMode) {
+    resetPasswordToggles();
     mode = nextMode;
     container.querySelectorAll('.auth-tab').forEach((t) => {
       t.classList.toggle('active', t.dataset.mode === mode);

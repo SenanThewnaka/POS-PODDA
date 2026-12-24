@@ -1,4 +1,4 @@
-const V = '20261224c';
+const V = '20261224e';
 const CACHE_NAME = `pospodda-shell-v${V}`;
 const CDN_CACHE = 'pospodda-cdn-v11.1.0';
 
@@ -11,6 +11,7 @@ const APP_SHELL = [
   '/app/firebase.js',
   `/app/printing.js?v=${V}`,
   `/app/sharing.js?v=${V}`,
+  `/app/pnl_accounting.js?v=${V}`,
   `/app/shift_guard.js?v=${V}`,
   `/app/ui_dialogs.js?v=${V}`,
   `/app/barcode_utils.js?v=${V}`,

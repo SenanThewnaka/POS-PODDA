@@ -174,6 +174,7 @@ export function toHtml(doc, paper, settings = getPrintSettings()) {
     if (l.t === 'text') return `<div style="text-align:${l.align || 'left'};font-weight:${l.bold ? 700 : 400};font-size:${l.size === 2 ? '15px' : 'inherit'}">${esc(l.text)}</div>`;
     if (l.t === 'row') return `<div style="display:flex;justify-content:space-between;gap:6px;font-weight:${l.bold ? 700 : 400}"><span>${esc(l.left)}</span><span>${esc(l.right)}</span></div>`;
     if (l.t === 'rule') return '<div style="border-top:1px dashed #000;margin:5px 0"></div>';
+    if (l.t === 'doubleRule') return '<div style="border-top:3px double #000;margin:5px 0"></div>';
     if (l.t === 'feed') return `<div style="height:${(l.n || 1) * 8}px"></div>`;
     return '';
   }).join('');

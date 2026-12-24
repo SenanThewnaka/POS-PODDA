@@ -225,6 +225,10 @@ export function generatePdfBlob(doc) {
       } else if (l.t === 'rule') {
         lineOp(y + 4, 0.6);
         y -= 10;
+      } else if (l.t === 'doubleRule') {
+        lineOp(y + 5, 0.7);
+        lineOp(y + 2.5, 0.7);
+        y -= 12;
       } else if (l.t === 'feed') {
         y -= (l.n || 1) * 10;
       }
