@@ -51,10 +51,10 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261224e';
+const V = '20261224f';
 let swPinFails = 0;
 let swPinLockUntil = 0;
-const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans'];
+const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];
 const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',
   pos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 20h12M9 10h6"/></svg>',
@@ -66,12 +66,13 @@ const ICONS = {
   reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
   staff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
-  plans: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>'
+  plans: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',
+  profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>'
 };
 
 const ROLE_ROUTES = {
-  cashier: ['pos', 'credit', 'shifts'],
-  manager: ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn'],
+  cashier: ['pos', 'credit', 'shifts', 'profile'],
+  manager: ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'profile'],
   owner: VALID_ROUTES
 };
 
@@ -103,7 +104,9 @@ function getAllowedRoutes() {
     if (p.CAN_MANAGE_INVENTORY) routes.push('inventory', 'services');
     if (p.CAN_MANAGE_GRN) routes.push('grn');
     if (p.CAN_VIEW_SALES_REPORTS) routes.push('reports');
-    return routes.length > 0 ? routes : ['pos'];
+    const base = routes.length > 0 ? routes : ['pos'];
+    if (!base.includes('profile')) base.push('profile');
+    return base;
   }
   const staff = getActiveStaff();
   const role = staff ? (staff.role || 'cashier') : 'owner';
@@ -266,11 +269,12 @@ function renderAppShell(profile) {
           ${canNav('services') ? `<button type="button" class="nav-item" data-route="services">${ICONS.services}<span>Services</span></button>` : ''}
           ${canNav('grn') ? `<button type="button" class="nav-item" data-route="grn">${ICONS.grn}<span>Suppliers &amp; GRN</span></button>` : ''}
 
-          ${canNav('reports') || canNav('staff') || canNav('settings') || canNav('plans') ? '<div class="nav-group-label">Business</div>' : ''}
+          ${canNav('reports') || canNav('staff') || canNav('settings') || canNav('plans') || canNav('profile') ? '<div class="nav-group-label">Business &amp; Account</div>' : ''}
           ${canNav('reports') ? `<button type="button" class="nav-item" data-route="reports">${ICONS.reports}<span>Reports &amp; P&amp;L</span></button>` : ''}
           ${canNav('staff') ? `<button type="button" class="nav-item" data-route="staff">${ICONS.staff}<span>Staff &amp; Roles${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
           ${canNav('settings') ? `<button type="button" class="nav-item" data-route="settings">${ICONS.settings}<span>Shop Settings</span></button>` : ''}
           ${canNav('plans') ? `<button type="button" class="nav-item" data-route="plans">${ICONS.plans}<span>Plans &amp; Billing</span></button>` : ''}
+          ${canNav('profile') ? `<button type="button" class="nav-item" data-route="profile">${ICONS.profile}<span>My Profile</span></button>` : ''}
         </nav>
 
         <button type="button" id="shell-install-btn" class="btn btn-primary" style="display:${deferredInstallPrompt ? 'inline-flex' : 'none'};width:100%;padding:8px 10px;font-size:12px;">Install POS Podda App</button>
@@ -387,6 +391,7 @@ function renderAppShell(profile) {
             ${canNav('reports') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="reports">Reports &amp; P&amp;L</button>' : ''}
             ${canNav('staff') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="staff">Staff &amp; Roles</button>' : ''}
             ${canNav('settings') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="settings">Shop Settings</button>' : ''}
+            ${canNav('profile') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="profile">My Profile</button>' : ''}
             ${canNav('plans') ? '<button type="button" class="btn btn-primary js-more-nav" data-r="plans">Plans &amp; Billing</button>' : ''}
           </div>
         </div>
@@ -503,7 +508,7 @@ async function navigate(route, opts = {}) {
   cleanupView();
 
   const sub = getSubscriptionInfo(currentProfile);
-  if (sub.isExpired && safeRoute !== 'plans' && safeRoute !== 'settings') {
+  if (sub.isExpired && safeRoute !== 'plans' && safeRoute !== 'settings' && safeRoute !== 'profile') {
     host.innerHTML = `
       <div class="app-card app-card--accent" style="padding:32px;text-align:center;max-width:520px;margin:24px auto;">
         <img src="assets/3d/shield-pay.png" alt="Subscription Expired" style="width:72px;height:72px;object-fit:contain;margin-bottom:10px;">
@@ -546,7 +551,8 @@ async function navigate(route, opts = {}) {
       reports: () => import(`./views/reports.js?v=${V}`).then((m) => m.renderReports(host, { profile: currentProfile, isPro, navigate })),
       staff: () => import(`./views/staff.js?v=${V}`).then((m) => m.renderStaff(host, { profile: currentProfile, openSwitchModal, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
       settings: () => import(`./views/settings.js?v=${V}`).then((m) => m.renderSettings(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
-      plans: () => import(`./views/plans.js?v=${V}`).then((m) => m.renderPlans(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) }))
+      plans: () => import(`./views/plans.js?v=${V}`).then((m) => m.renderPlans(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
+      profile: () => import(`./views/profile.js?v=${V}`).then((m) => m.renderProfile(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) }))
     };
     currentCleanup = await viewMap[safeRoute]();
   } catch (err) {
