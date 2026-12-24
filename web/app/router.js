@@ -1,5 +1,5 @@
-import { getAuthModule, getFirestoreModule } from './firebase.js';
-import { esc, validatePin } from './validation.js?v=20261224b';
+import { getAuthModule, getFirestoreModule, getDocOfflineFirst } from './firebase.js';
+import { esc, validatePin } from './validation.js?v=20261224c';
 
 const root = document.documentElement;
 const appEl = document.getElementById('app');
@@ -51,7 +51,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261224b';
+const V = '20261224c';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans'];
@@ -352,8 +352,16 @@ function renderAppShell(profile) {
     });
   }
 
-  window.addEventListener('online', () => { const p = document.getElementById('shell-offline-pill'); if (p) p.style.display = 'none'; });
-  window.addEventListener('offline', () => { const p = document.getElementById('shell-offline-pill'); if (p) p.style.display = 'block'; });
+  window.addEventListener('online', () => {
+    const p = document.getElementById('shell-offline-pill');
+    if (p) p.style.display = 'none';
+    if (window.showAppToast) window.showAppToast('Back online · Syncing any offline sales...');
+  });
+  window.addEventListener('offline', () => {
+    const p = document.getElementById('shell-offline-pill');
+    if (p) p.style.display = 'block';
+    if (window.showAppToast) window.showAppToast('Offline mode · You can keep billing; sales will sync automatically.');
+  });
 
   const swBtn = document.getElementById('shell-switch-btn');
   if (swBtn) swBtn.addEventListener('click', openSwitchModal);
@@ -548,8 +556,8 @@ async function navigate(route, opts = {}) {
 }
 
 async function refreshProfileAndBoot(uid) {
-  const { db, doc, getDoc } = await getFirestoreModule();
-  const snap = await getDoc(doc(db, 'users', uid));
+  const { db, doc } = await getFirestoreModule();
+  const snap = await getDocOfflineFirst(doc(db, 'users', uid));
   if (snap.exists()) {
     let data = { uid, ...snap.data() };
     if (data.isActive === false || data.isDeleted === true) {
@@ -560,7 +568,7 @@ async function refreshProfileAndBoot(uid) {
     }
     if (data.role && data.role !== 'owner' && data.shopId && data.shopId !== uid) {
       try {
-        const ownerSnap = await getDoc(doc(db, 'users', data.shopId));
+        const ownerSnap = await getDocOfflineFirst(doc(db, 'users', data.shopId));
         if (ownerSnap.exists()) {
           const o = ownerSnap.data();
           data = {

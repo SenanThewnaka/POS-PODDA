@@ -1,6 +1,6 @@
 import { getFirestoreModule, createSecondaryEmployeeAuth } from '../firebase.js';
-import { confirmDialog } from '../ui_dialogs.js?v=20261220c';
-import { esc, validateText, validatePin } from '../validation.js?v=20261224b';
+import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
+import { esc, validateText, validatePin } from '../validation.js?v=20261224c';
 
 const PERMISSION_PRESETS = {
   cashier: {

@@ -1,4 +1,4 @@
-import { getFirestoreModule } from './firebase.js';
+import { getFirestoreModule, commitOfflineSafe, getDocsOfflineFirst } from './firebase.js';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,8 +34,8 @@ function buildNewShiftData({ id, shopId, profile, activeStaff, openingFloat, Tim
 }
 
 export async function ensureActiveShift({ db, shopId, profile, activeStaff = null, modalHost, reason = 'continuing' }) {
-  const { collection, query, where, limit, getDocs, doc, setDoc, updateDoc, Timestamp } = await getFirestoreModule();
-  const snap = await getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1)));
+  const { collection, query, where, limit, doc, setDoc, updateDoc, Timestamp } = await getFirestoreModule();
+  const snap = await getDocsOfflineFirst(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1)));
 
   if (snap.docs.length === 0) {
     return new Promise((resolve) => {
@@ -77,9 +77,11 @@ export async function ensureActiveShift({ db, shopId, profile, activeStaff = nul
             openingFloat: modalHost.querySelector('#sg-float').value,
             Timestamp
           });
-          await setDoc(ref, data);
+          const { queuedOffline } = await commitOfflineSafe(setDoc(ref, data));
           modalHost.innerHTML = '';
-          if (window.showAppToast) window.showAppToast('Register shift opened.');
+          if (window.showAppToast) {
+            window.showAppToast(queuedOffline ? 'Register shift opened (offline — will sync).' : 'Register shift opened.');
+          }
           resolve({ id: ref.id, ref, data });
         } catch (err) {
           const errEl = modalHost.querySelector('#sg-err');
@@ -147,13 +149,13 @@ export async function ensureActiveShift({ db, shopId, profile, activeStaff = nul
       btn.textContent = 'Closing & Opening...';
       try {
         const actualCash = Number(modalHost.querySelector('#sg-actual').value || 0);
-        await updateDoc(existingDoc.ref, {
+        await commitOfflineSafe(updateDoc(existingDoc.ref, {
           isOpen: false,
           closedAt: Timestamp.now(),
           actualCash,
           expectedCash,
           variance: actualCash - expectedCash
-        });
+        }));
         const newRef = doc(collection(db, 'shops', shopId, 'shifts'));
         const newData = buildNewShiftData({
           id: newRef.id,
@@ -163,9 +165,11 @@ export async function ensureActiveShift({ db, shopId, profile, activeStaff = nul
           openingFloat: modalHost.querySelector('#sg-new-float').value,
           Timestamp
         });
-        await setDoc(newRef, newData);
+        const { queuedOffline } = await commitOfflineSafe(setDoc(newRef, newData));
         modalHost.innerHTML = '';
-        if (window.showAppToast) window.showAppToast('Old shift closed and new shift opened.');
+        if (window.showAppToast) {
+          window.showAppToast(queuedOffline ? 'Old shift closed and new shift opened (offline — will sync).' : 'Old shift closed and new shift opened.');
+        }
         resolve({ id: newRef.id, ref: newRef, data: newData });
       } catch (err) {
         const errEl = modalHost.querySelector('#sg-24-err');

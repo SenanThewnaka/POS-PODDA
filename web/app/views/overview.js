@@ -1,6 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem } from '../service_utils.js';
-import { shouldAutoStartTour, openWelcomeTour } from '../tour.js?v=20261213j';
+import { shouldAutoStartTour, openWelcomeTour } from '../tour.js?v=20261224c';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

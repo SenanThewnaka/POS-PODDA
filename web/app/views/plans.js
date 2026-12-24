@@ -1,5 +1,5 @@
 import { getFunctionsModule } from '../firebase.js';
-import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224b';
+import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
 
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },

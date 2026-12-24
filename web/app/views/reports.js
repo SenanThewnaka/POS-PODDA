@@ -1,8 +1,8 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSaleDoc } from '../printing.js?v=20261224b';
-import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261224b';
-import { confirmDialog } from '../ui_dialogs.js?v=20261220c';
-import { esc, validateText } from '../validation.js?v=20261224b';
+import { printDoc, buildSaleDoc } from '../printing.js?v=20261224c';
+import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261224c';
+import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
+import { esc, validateText } from '../validation.js?v=20261224c';
 
 function toDate(v) {
   if (!v) return new Date();

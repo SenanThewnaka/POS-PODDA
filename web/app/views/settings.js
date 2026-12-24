@@ -1,6 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
-import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261224b';
-import { esc, validateText, validatePhone, validateVatNumber, isSafeImageDataUrl } from '../validation.js?v=20261224b';
+import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261224c';
+import { esc, validateText, validatePhone, validateVatNumber, isSafeImageDataUrl } from '../validation.js?v=20261224c';
 
 export async function renderSettings(container, { profile, onRefreshProfile }) {
   const { db, doc, updateDoc } = await getFirestoreModule();

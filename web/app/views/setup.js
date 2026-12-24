@@ -1,5 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
-import { esc, validateText, validatePhone } from '../validation.js?v=20261224b';
+import { esc, validateText, validatePhone } from '../validation.js?v=20261224c';
 
 export function renderSetup(container, { user, onComplete, onSignOut }) {
   container.innerHTML = `

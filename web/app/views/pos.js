@@ -1,9 +1,9 @@
-import { getFirestoreModule } from '../firebase.js';
+import { getFirestoreModule, commitOfflineSafe } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity } from '../service_utils.js';
-import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261224b';
-import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261224b';
-import { ensureActiveShift } from '../shift_guard.js?v=20261220c';
-import { promptDialog } from '../ui_dialogs.js?v=20261220c';
+import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261224c';
+import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261224c';
+import { ensureActiveShift } from '../shift_guard.js?v=20261224c';
+import { promptDialog } from '../ui_dialogs.js?v=20261224c';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1063,8 +1063,14 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
         }
       });
 
-      await batch.commit();
-      if (window.showAppToast) window.showAppToast(`Sale ${invoiceNumber} saved!`);
+      const { queuedOffline } = await commitOfflineSafe(batch.commit());
+      if (window.showAppToast) {
+        window.showAppToast(
+          queuedOffline
+            ? `Sale ${invoiceNumber} saved offline · will sync when reconnected.`
+            : `Sale ${invoiceNumber} saved!`
+        );
+      }
       cart.clear();
       discountIn.value = '0';
       tenderedIn.value = '';

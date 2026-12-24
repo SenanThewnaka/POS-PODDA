@@ -1,8 +1,8 @@
-import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSettlementDoc } from '../printing.js?v=20261224b';
-import { sharePdf, openWhatsApp, openSms, formatSettlementText, formatReminderText, buildReminderDoc } from '../sharing.js?v=20261224b';
-import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
-import { esc, validateText, validatePhone } from '../validation.js?v=20261224b';
+import { getFirestoreModule, commitOfflineSafe } from '../firebase.js';
+import { printDoc, buildSettlementDoc } from '../printing.js?v=20261224c';
+import { sharePdf, openWhatsApp, openSms, formatSettlementText, formatReminderText, buildReminderDoc } from '../sharing.js?v=20261224c';
+import { ensureActiveShift } from '../shift_guard.js?v=20261224c';
+import { esc, validateText, validatePhone } from '../validation.js?v=20261224c';
 
 export async function renderCredit(container, { profile }) {
   const shopId = profile.shopId || profile.uid;
@@ -89,14 +89,16 @@ export async function renderCredit(container, { profile }) {
         if (!mobCheck.ok) throw new Error(mobCheck.error);
 
         const ref = doc(collection(db, 'users', shopId, 'customers'));
-        await setDoc(ref, {
+        const { queuedOffline } = await commitOfflineSafe(setDoc(ref, {
           id: ref.id,
           name: nameCheck.value,
           mobile: mobCheck.value,
           currentBalance: 0.0
-        });
+        }));
         modalHost.innerHTML = '';
-        if (window.showAppToast) window.showAppToast('Customer added to Naya Potha.');
+        if (window.showAppToast) {
+          window.showAppToast(queuedOffline ? 'Customer added offline · will sync.' : 'Customer added to Naya Potha.');
+        }
       } catch (err) {
         const errEl = modalHost.querySelector('#c-form-err');
         errEl.innerHTML = '<div class="alert-err"></div>';
@@ -181,6 +183,7 @@ export async function renderCredit(container, { profile }) {
       const btn = modalHost.querySelector('#b-save');
       btn.disabled = true;
       try {
+        let queuedOffline = false;
         if (isSettle) {
           const activeShift = await ensureActiveShift({ db, shopId, profile, modalHost: guardHost, reason: 'receiving a credit payment' });
           if (!activeShift) {
@@ -202,13 +205,16 @@ export async function renderCredit(container, { profile }) {
               cashierName: profile.name || 'Owner'
             })
           });
-          await batch.commit();
+          ({ queuedOffline } = await commitOfflineSafe(batch.commit()));
         } else {
-          await updateDoc(doc(db, 'users', shopId, 'customers', cust.id), {
+          ({ queuedOffline } = await commitOfflineSafe(updateDoc(doc(db, 'users', shopId, 'customers', cust.id), {
             currentBalance: increment(amt)
-          });
+          })));
         }
-        if (window.showAppToast) window.showAppToast(isSettle ? 'Payment recorded!' : 'Credit entry added.');
+        if (window.showAppToast) {
+          const base = isSettle ? 'Payment recorded!' : 'Credit entry added.';
+          window.showAppToast(queuedOffline ? `${base} (Offline · will sync.)` : base);
+        }
         if (isSettle) {
           showSettlementReceipt(cust, amt, Math.max(0, curBal - amt));
         } else {

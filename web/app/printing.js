@@ -1,6 +1,6 @@
 // POS Podda printing engine: ESC/POS direct printing (USB / Serial / Bluetooth),
 // thermal + A4 browser printing, and document builders.
-import { isSafeImageDataUrl } from './validation.js?v=20261224b';
+import { isSafeImageDataUrl } from './validation.js?v=20261224c';
 
 const KEY = 'pospodda_print_v1';
 const LOGO_KEY = 'pospodda_logo_v1';

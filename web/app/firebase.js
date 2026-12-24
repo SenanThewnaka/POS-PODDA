@@ -63,3 +63,50 @@ export async function createSecondaryEmployeeAuth(email, password) {
     try { await deleteApp(secApp); } catch {}
   }
 }
+
+export async function commitOfflineSafe(writePromise, timeoutMs = 2500) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    Promise.resolve(writePromise).catch(() => {});
+    return { queuedOffline: true };
+  }
+  let timer = null;
+  let timedOut = false;
+  const guarded = Promise.resolve(writePromise).then((val) => ({ queuedOffline: false, val }));
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      guarded.catch(() => {});
+      resolve({ queuedOffline: true });
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([guarded, timeout]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (timedOut) guarded.catch(() => {});
+  }
+}
+
+export async function getDocOfflineFirst(docRef) {
+  const { getDoc, getDocFromCache } = await getFirestoreModule();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    try { return await getDocFromCache(docRef); } catch {}
+  }
+  try {
+    return await getDoc(docRef);
+  } catch (err) {
+    try { return await getDocFromCache(docRef); } catch { throw err; }
+  }
+}
+
+export async function getDocsOfflineFirst(q) {
+  const { getDocs, getDocsFromCache } = await getFirestoreModule();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    try { return await getDocsFromCache(q); } catch {}
+  }
+  try {
+    return await getDocs(q);
+  } catch (err) {
+    try { return await getDocsFromCache(q); } catch { throw err; }
+  }
+}

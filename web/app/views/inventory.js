@@ -1,7 +1,7 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity, calcWeightedAverageCost } from '../service_utils.js';
-import { exportCsv } from '../sharing.js?v=20261220a';
-import { generateEan13, renderBarcodeSvg, printBarcodeLabel } from '../barcode_utils.js?v=20261220a';
+import { exportCsv } from '../sharing.js?v=20261224c';
+import { generateEan13, renderBarcodeSvg, printBarcodeLabel } from '../barcode_utils.js?v=20261224c';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
