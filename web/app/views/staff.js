@@ -1,9 +1,6 @@
 import { getFirestoreModule, createSecondaryEmployeeAuth } from '../firebase.js';
 import { confirmDialog } from '../ui_dialogs.js?v=20261220c';
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { esc, validateText, validatePin } from '../validation.js?v=20261224b';
 
 const PERMISSION_PRESETS = {
   cashier: {
@@ -97,7 +94,7 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
           <div style="font-size:12px;color:var(--text-muted);">Required to switch back from Cashier/Manager PIN mode to Owner mode (default: <code style="font-family:var(--font-mono);">0000</code>).</div>
         </div>
         <form id="owner-pin-form" style="display:flex;gap:8px;align-items:center;">
-          <input id="owner-pin-in" class="input" type="password" inputmode="numeric" maxlength="6" minlength="4" value="${esc(getOwnerPin())}" style="width:120px;font-family:var(--font-mono);">
+          <input id="owner-pin-in" class="input" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" minlength="4" autocomplete="off" value="${esc(getOwnerPin())}" style="width:120px;font-family:var(--font-mono);">
           <button type="submit" class="btn btn-soft">Save PIN</button>
         </form>
       </div>
@@ -143,9 +140,12 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
 
   container.querySelector('#owner-pin-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const val = container.querySelector('#owner-pin-in').value.trim();
-    if (val.length < 4) return;
-    localStorage.setItem(OWNER_PIN_KEY, val);
+    const pinCheck = validatePin(container.querySelector('#owner-pin-in').value);
+    if (!pinCheck.ok) {
+      if (window.showAppToast) window.showAppToast(pinCheck.error, true);
+      return;
+    }
+    localStorage.setItem(OWNER_PIN_KEY, pinCheck.value);
     if (window.showAppToast) window.showAppToast('Owner unlock PIN updated.');
   });
 
@@ -163,12 +163,12 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
           <form id="emp-form">
             <div class="field">
               <label for="emp-name">Full Name</label>
-              <input id="emp-name" class="input" type="text" required placeholder="e.g. Kasun Perera">
+              <input id="emp-name" class="input" type="text" required minlength="2" maxlength="100" placeholder="e.g. Kasun Perera">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div class="field">
                 <label for="emp-user">Username</label>
-                <input id="emp-user" class="input" type="text" required placeholder="kasun" style="text-transform:lowercase;">
+                <input id="emp-user" class="input" type="text" required maxlength="50" placeholder="kasun" style="text-transform:lowercase;">
               </div>
               <div class="field">
                 <label for="emp-role">Role Preset</label>
@@ -180,7 +180,7 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
             </div>
             <div class="field">
               <label for="emp-pass">Password (min 6 characters)</label>
-              <input id="emp-pass" class="input" type="password" minlength="6" required placeholder="At least 6 characters">
+              <input id="emp-pass" class="input" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
               <button type="button" id="emp-cancel" class="btn btn-ghost">Cancel</button>
@@ -200,11 +200,14 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
       btn.disabled = true;
       btn.textContent = 'Creating...';
       try {
-        const name = modalHost.querySelector('#emp-name').value.trim();
+        const nameCheck = validateText(modalHost.querySelector('#emp-name').value, { label: 'Full name', required: true, min: 2, max: 100 });
+        if (!nameCheck.ok) throw new Error(nameCheck.error);
+        const name = nameCheck.value;
         const username = modalHost.querySelector('#emp-user').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
         const role = modalHost.querySelector('#emp-role').value;
         const pass = modalHost.querySelector('#emp-pass').value;
         if (!username) throw new Error('Enter a valid username.');
+        if (pass.length < 6) throw new Error('Password must be at least 6 characters.');
         const syntheticEmail = `${username}@${currentShopCode}.sme`;
         const empUid = await createSecondaryEmployeeAuth(syntheticEmail, pass);
         await setDoc(doc(db, 'users', empUid), {
@@ -240,7 +243,7 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
           <form id="stf-form">
             <div class="field">
               <label for="stf-name">Staff Name</label>
-              <input id="stf-name" class="input" type="text" required placeholder="e.g. Kasun Perera">
+              <input id="stf-name" class="input" type="text" required minlength="2" maxlength="100" placeholder="e.g. Kasun Perera">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div class="field">
@@ -251,8 +254,8 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
                 </select>
               </div>
               <div class="field">
-                <label for="stf-pin">4-Digit PIN</label>
-                <input id="stf-pin" class="input" type="text" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" required placeholder="1234">
+                <label for="stf-pin">4-6 Digit PIN</label>
+                <input id="stf-pin" class="input" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" required placeholder="1234">
               </div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
@@ -269,13 +272,18 @@ export async function renderStaff(container, { profile, openSwitchModal, onRefre
       const btn = modalHost.querySelector('#stf-save');
       btn.disabled = true;
       try {
+        const nameCheck = validateText(modalHost.querySelector('#stf-name').value, { label: 'Staff name', required: true, min: 2, max: 100 });
+        if (!nameCheck.ok) throw new Error(nameCheck.error);
+        const pinCheck = validatePin(modalHost.querySelector('#stf-pin').value);
+        if (!pinCheck.ok) throw new Error(pinCheck.error);
+
         const ref = doc(collection(db, 'shops', shopId, 'roles'));
         await setDoc(ref, {
           id: ref.id,
           type: 'staff',
-          name: modalHost.querySelector('#stf-name').value.trim(),
+          name: nameCheck.value,
           role: modalHost.querySelector('#stf-role').value,
-          pin: modalHost.querySelector('#stf-pin').value.trim(),
+          pin: pinCheck.value,
           active: true,
           createdAt: Timestamp.now()
         });

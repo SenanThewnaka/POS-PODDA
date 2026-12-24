@@ -1,11 +1,8 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSaleDoc } from '../printing.js?v=20261220c';
-import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261220c';
+import { printDoc, buildSaleDoc } from '../printing.js?v=20261224b';
+import { sharePdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261224b';
 import { confirmDialog } from '../ui_dialogs.js?v=20261220c';
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { esc, validateText } from '../validation.js?v=20261224b';
 
 function toDate(v) {
   if (!v) return new Date();
@@ -82,8 +79,9 @@ export async function renderReports(container, { profile, isPro = true, navigate
       <div class="modal-backdrop">
         <div class="app-card app-card--accent modal-card view-enter">
           <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 14px;">Record Business Expense</h2>
+          <div id="exp-err"></div>
           <form id="exp-form">
-            <div class="field"><label for="e-title">Expense Title</label><input id="e-title" class="input" required placeholder="e.g. Shop Electricity Bill"></div>
+            <div class="field"><label for="e-title">Expense Title</label><input id="e-title" class="input" required minlength="2" maxlength="120" placeholder="e.g. Shop Electricity Bill"></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div class="field">
                 <label for="e-cat">Category</label>
@@ -105,20 +103,33 @@ export async function renderReports(container, { profile, isPro = true, navigate
     modalHost.querySelector('#e-cancel').addEventListener('click', () => { modalHost.innerHTML = ''; });
     modalHost.querySelector('#exp-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      modalHost.querySelector('#e-save').disabled = true;
-      const ref = doc(collection(db, 'shops', shopId, 'expenses'));
-      await setDoc(ref, {
-        id: ref.id,
-        title: modalHost.querySelector('#e-title').value.trim(),
-        category: modalHost.querySelector('#e-cat').value,
-        amount: Number(modalHost.querySelector('#e-amt').value || 0),
-        paymentMethod: 'CASH',
-        date: Timestamp.now(),
-        recordedById: profile.uid,
-        recordedByName: profile.name || 'Owner'
-      });
-      modalHost.innerHTML = '';
-      if (window.showAppToast) window.showAppToast('Expense recorded.');
+      const saveBtn = modalHost.querySelector('#e-save');
+      const errEl = modalHost.querySelector('#exp-err');
+      errEl.innerHTML = '';
+      saveBtn.disabled = true;
+      try {
+        const titleCheck = validateText(modalHost.querySelector('#e-title').value, { label: 'Expense title', required: true, min: 2, max: 120 });
+        if (!titleCheck.ok) throw new Error(titleCheck.error);
+        const amount = Number(modalHost.querySelector('#e-amt').value || 0);
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid expense amount.');
+
+        const ref = doc(collection(db, 'shops', shopId, 'expenses'));
+        await setDoc(ref, {
+          id: ref.id,
+          title: titleCheck.value,
+          category: modalHost.querySelector('#e-cat').value,
+          amount,
+          paymentMethod: 'CASH',
+          date: Timestamp.now(),
+          recordedById: profile.uid,
+          recordedByName: profile.name || 'Owner'
+        });
+        modalHost.innerHTML = '';
+        if (window.showAppToast) window.showAppToast('Expense recorded.');
+      } catch (err) {
+        errEl.innerHTML = `<div class="alert-err">${esc(err && err.message ? err.message : 'Could not save expense.')}</div>`;
+        saveBtn.disabled = false;
+      }
     });
   }
 
@@ -356,7 +367,7 @@ export async function renderReports(container, { profile, isPro = true, navigate
                 <h2 style="font-family:var(--font-display);font-size:18px;margin:0 0 10px;">Share ${esc(s.invoiceNumber || 'Bill')}</h2>
                 <div class="field">
                   <label for="sh-phone">Customer Mobile (optional)</label>
-                  <input id="sh-phone" class="input" type="tel" placeholder="0771234567">
+                  <input id="sh-phone" class="input" type="tel" maxlength="25" placeholder="0771234567 or +61412345678">
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">
                   <button type="button" id="sh-wa" class="btn btn-soft">WhatsApp</button>

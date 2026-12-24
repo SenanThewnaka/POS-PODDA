@@ -20,10 +20,17 @@ function pdfEsc(s) {
 const money = (n) => Number(n || 0).toLocaleString('en-US');
 
 export function normalizeSLPhone(raw) {
-  const digits = String(raw || '').replace(/\D+/g, '');
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const isIntl = trimmed.startsWith('+') || trimmed.startsWith('00');
+  let digits = trimmed.replace(/\D+/g, '');
   if (!digits) return '';
+  if (isIntl) {
+    if (trimmed.startsWith('00')) digits = digits.slice(2);
+    return digits;
+  }
   if (digits.length === 10 && digits.startsWith('0')) return '94' + digits.slice(1);
-  if (digits.length === 9 && digits.startsWith('7')) return '94' + digits;
+  if (digits.length === 9 && !digits.startsWith('0')) return '94' + digits;
   return digits;
 }
 
@@ -38,7 +45,7 @@ export function openSms(phone, message) {
   const norm = normalizeSLPhone(phone);
   const isIos = /iPad|iPhone|iPod/i.test(navigator.userAgent || '');
   const sep = isIos ? '&' : '?';
-  const target = norm ? `sms:${norm}${sep}body=${encodeURIComponent(String(message || ''))}` : `sms:${sep}body=${encodeURIComponent(String(message || ''))}`;
+  const target = norm ? `sms:+${norm}${sep}body=${encodeURIComponent(String(message || ''))}` : `sms:${sep}body=${encodeURIComponent(String(message || ''))}`;
   window.location.href = target;
 }
 
@@ -283,7 +290,10 @@ export async function sharePdf(doc, filename = 'receipt.pdf', title = 'POS Podda
 
 export function exportCsv(filename, headers, rows) {
   const quote = (v) => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) {
+      s = `'${s}`;
+    }
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [headers.map(quote).join(',')];

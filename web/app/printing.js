@@ -1,5 +1,6 @@
 // POS Podda printing engine: ESC/POS direct printing (USB / Serial / Bluetooth),
 // thermal + A4 browser printing, and document builders.
+import { isSafeImageDataUrl } from './validation.js?v=20261224b';
 
 const KEY = 'pospodda_print_v1';
 const LOGO_KEY = 'pospodda_logo_v1';
@@ -22,8 +23,8 @@ export function getShopLogo() {
 
 export function saveShopLogo(dataUrl) {
   try {
-    if (dataUrl) localStorage.setItem(LOGO_KEY, dataUrl);
-    else localStorage.removeItem(LOGO_KEY);
+    if (!dataUrl) localStorage.removeItem(LOGO_KEY);
+    else if (isSafeImageDataUrl(dataUrl)) localStorage.setItem(LOGO_KEY, dataUrl);
   } catch {}
 }
 
@@ -146,7 +147,8 @@ export function toHtml(doc, paper, settings = getPrintSettings()) {
   const extraPad = Math.max(0, Math.min(8, Number(s.marginMm || 0)));
   const pageRule = isA4 ? '@page{size:A4;margin:14mm}' : `@page{size:${paper === 'thermal58' ? '58mm' : '80mm'} auto;margin:0}`;
   const base = `*{box-sizing:border-box}body{margin:0;color:#000;font-family:${isA4 ? "'Helvetica Neue',Arial,sans-serif" : "'Courier New',monospace"}}`;
-  const logo = s.printLogo !== false ? (doc.logo || getShopLogo()) : '';
+  const rawLogo = s.printLogo !== false ? (doc.logo || getShopLogo()) : '';
+  const logo = isSafeImageDataUrl(rawLogo) ? rawLogo : '';
 
   if (isA4 && doc.invoice) {
     const inv = doc.invoice;

@@ -1,4 +1,5 @@
 import { getFunctionsModule } from '../firebase.js';
+import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224b';
 
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
@@ -15,10 +16,6 @@ const BANK_DETAILS = {
   whatsappDisplay: '072 936 7491',
   whatsappIntl: '94729367491'
 };
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 let payhereSdkPromise = null;
 function loadPayHereSdk() {
@@ -193,7 +190,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           </p>
           <div id="verify-err" style="margin-bottom:10px;"></div>
           <button type="button" id="verify-now-btn" class="btn btn-primary" style="width:100%;margin-bottom:10px;">I Have Completed Payment</button>
-          ${checkoutUrl ? `<a href="${esc(checkoutUrl)}" target="_blank" rel="noopener" class="btn btn-ghost" style="width:100%;margin-bottom:10px;">Open PayHere Checkout Page</a>` : ''}
+          ${isSafeHttpsUrl(checkoutUrl) ? `<a href="${esc(checkoutUrl)}" target="_blank" rel="noopener" class="btn btn-ghost" style="width:100%;margin-bottom:10px;">Open PayHere Checkout Page</a>` : ''}
           <button type="button" id="verify-close" class="btn btn-ghost" style="width:100%;">Cancel</button>
         </div>
       </div>
@@ -271,7 +268,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
         }
 
         if (!usedSdk) {
-          if (!data.checkoutUrl) throw new Error('Payment service returned an invalid checkout URL.');
+          if (!isSafeHttpsUrl(data.checkoutUrl)) throw new Error('Payment service returned an invalid checkout URL.');
           window.open(data.checkoutUrl, '_blank', 'noopener');
           openVerifyModal(data);
         }

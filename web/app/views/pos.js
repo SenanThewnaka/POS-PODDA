@@ -1,7 +1,7 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem, calcServiceCapacity } from '../service_utils.js';
-import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261220c';
-import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261220c';
+import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=20261224b';
+import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261224b';
 import { ensureActiveShift } from '../shift_guard.js?v=20261220c';
 import { promptDialog } from '../ui_dialogs.js?v=20261220c';
 
@@ -697,7 +697,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
           </div>
           <div class="field" style="margin-top:12px;">
             <label for="rec-phone">Customer Mobile (for WhatsApp / SMS)</label>
-            <input id="rec-phone" class="input" type="tel" value="${esc(defaultPhone)}" placeholder="0771234567 (optional)">
+            <input id="rec-phone" class="input" type="tel" maxlength="25" value="${esc(defaultPhone)}" placeholder="0771234567 or +61412345678 (optional)">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
             <button type="button" id="rec-wa-btn" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">WhatsApp</button>

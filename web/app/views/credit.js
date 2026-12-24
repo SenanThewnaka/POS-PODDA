@@ -1,11 +1,8 @@
 import { getFirestoreModule } from '../firebase.js';
-import { printDoc, buildSettlementDoc } from '../printing.js?v=20261214b';
-import { sharePdf, openWhatsApp, openSms, formatSettlementText, formatReminderText, buildReminderDoc } from '../sharing.js?v=20261213b';
+import { printDoc, buildSettlementDoc } from '../printing.js?v=20261224b';
+import { sharePdf, openWhatsApp, openSms, formatSettlementText, formatReminderText, buildReminderDoc } from '../sharing.js?v=20261224b';
 import { ensureActiveShift } from '../shift_guard.js?v=20261213b';
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { esc, validateText, validatePhone } from '../validation.js?v=20261224b';
 
 export async function renderCredit(container, { profile }) {
   const shopId = profile.shopId || profile.uid;
@@ -66,11 +63,11 @@ export async function renderCredit(container, { profile }) {
           <form id="c-form">
             <div class="field">
               <label for="c-name">Customer Name</label>
-              <input id="c-name" class="input" type="text" required placeholder="e.g. Kamal Perera">
+              <input id="c-name" class="input" type="text" required minlength="2" maxlength="100" placeholder="e.g. Kamal Perera">
             </div>
             <div class="field">
               <label for="c-mob">Mobile Number</label>
-              <input id="c-mob" class="input" type="tel" required placeholder="0771234567">
+              <input id="c-mob" class="input" type="tel" required maxlength="25" placeholder="0771234567 or +61412345678">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
               <button type="button" id="c-cancel" class="btn btn-ghost">Cancel</button>
@@ -86,11 +83,16 @@ export async function renderCredit(container, { profile }) {
       const btn = modalHost.querySelector('#c-save');
       btn.disabled = true;
       try {
+        const nameCheck = validateText(modalHost.querySelector('#c-name').value, { label: 'Customer name', required: true, min: 2, max: 100 });
+        if (!nameCheck.ok) throw new Error(nameCheck.error);
+        const mobCheck = validatePhone(modalHost.querySelector('#c-mob').value, { label: 'Mobile number', required: true });
+        if (!mobCheck.ok) throw new Error(mobCheck.error);
+
         const ref = doc(collection(db, 'users', shopId, 'customers'));
         await setDoc(ref, {
           id: ref.id,
-          name: modalHost.querySelector('#c-name').value.trim(),
-          mobile: modalHost.querySelector('#c-mob').value.trim(),
+          name: nameCheck.value,
+          mobile: mobCheck.value,
           currentBalance: 0.0
         });
         modalHost.innerHTML = '';
@@ -126,7 +128,7 @@ export async function renderCredit(container, { profile }) {
           </div>
           <div class="field" style="margin-top:12px;">
             <label for="sr-phone">Customer Mobile (WhatsApp / SMS)</label>
-            <input id="sr-phone" class="input" type="tel" value="${esc(cust.mobile || '')}" placeholder="0771234567">
+            <input id="sr-phone" class="input" type="tel" maxlength="25" value="${esc(cust.mobile || '')}" placeholder="0771234567 or +61412345678">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
             <button type="button" id="sr-wa" class="btn btn-soft" style="font-size:12px;padding:9px 6px;">WhatsApp</button>

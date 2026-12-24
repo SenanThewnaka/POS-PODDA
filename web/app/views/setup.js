@@ -1,4 +1,5 @@
 import { getFirestoreModule } from '../firebase.js';
+import { esc, validateText, validatePhone } from '../validation.js?v=20261224b';
 
 export function renderSetup(container, { user, onComplete, onSignOut }) {
   container.innerHTML = `
@@ -23,19 +24,19 @@ export function renderSetup(container, { user, onComplete, onSignOut }) {
         <form id="setup-form">
           <div class="field">
             <label for="shop-name">Shop / Business Name</label>
-            <input id="shop-name" class="input" type="text" required placeholder="e.g. Perera Super Mart">
+            <input id="shop-name" class="input" type="text" required minlength="2" maxlength="100" placeholder="e.g. Perera Super Mart">
           </div>
           <div class="field">
             <label for="owner-name">Your Name</label>
-            <input id="owner-name" class="input" type="text" required value="${(user.displayName || '').replace(/"/g, '&quot;')}" placeholder="Full name">
+            <input id="owner-name" class="input" type="text" required minlength="2" maxlength="100" value="${esc(user.displayName || '')}" placeholder="Full name">
           </div>
           <div class="field">
-            <label for="shop-mobile">Mobile Number (Sri Lanka)</label>
-            <input id="shop-mobile" class="input" type="tel" required placeholder="0771234567">
+            <label for="shop-mobile">Mobile / Phone Number</label>
+            <input id="shop-mobile" class="input" type="tel" required maxlength="25" placeholder="0771234567 or +61412345678">
           </div>
           <div class="field">
             <label for="shop-addr">Shop Address (Optional, printed on bills)</label>
-            <input id="shop-addr" class="input" type="text" placeholder="No. 12, Main Street, Colombo">
+            <input id="shop-addr" class="input" type="text" maxlength="300" placeholder="No. 12, Main Street, Colombo">
           </div>
           <button type="submit" id="setup-submit" class="btn btn-primary" style="width:100%;padding:13px;">Launch My POS Counter</button>
         </form>
@@ -54,11 +55,20 @@ export function renderSetup(container, { user, onComplete, onSignOut }) {
     btn.textContent = 'Setting up shop...';
 
     try {
+      const shopCheck = validateText(container.querySelector('#shop-name').value, { label: 'Shop name', required: true, min: 2, max: 100 });
+      if (!shopCheck.ok) throw new Error(shopCheck.error);
+      const ownerCheck = validateText(container.querySelector('#owner-name').value, { label: 'Your name', required: true, min: 2, max: 100 });
+      if (!ownerCheck.ok) throw new Error(ownerCheck.error);
+      const mobCheck = validatePhone(container.querySelector('#shop-mobile').value, { label: 'Mobile number', required: true });
+      if (!mobCheck.ok) throw new Error(mobCheck.error);
+      const addrCheck = validateText(container.querySelector('#shop-addr').value, { label: 'Shop address', required: false, max: 300 });
+      if (!addrCheck.ok) throw new Error(addrCheck.error);
+
       const { db, doc, getDoc, setDoc, writeBatch, Timestamp } = await getFirestoreModule();
-      const shopName = container.querySelector('#shop-name').value.trim();
-      const ownerName = container.querySelector('#owner-name').value.trim();
-      const mobile = container.querySelector('#shop-mobile').value.trim();
-      const address = container.querySelector('#shop-addr').value.trim();
+      const shopName = shopCheck.value;
+      const ownerName = ownerCheck.value;
+      const mobile = mobCheck.value;
+      const address = addrCheck.value;
 
       const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
       const arr = new Uint8Array(6);

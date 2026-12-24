@@ -1,4 +1,5 @@
 import { getAuthModule, getFirestoreModule } from './firebase.js';
+import { esc, validatePin } from './validation.js?v=20261224b';
 
 const root = document.documentElement;
 const appEl = document.getElementById('app');
@@ -50,7 +51,9 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261220c';
+const V = '20261224b';
+let swPinFails = 0;
+let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans'];
 const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',
@@ -171,7 +174,7 @@ async function startPlusSessionLock(profile) {
     if (d.activeSessionId && d.activeSessionId !== mySid) {
       const host = document.getElementById('more-drawer-host');
       if (!host) return;
-      const otherDev = String(d.activeDeviceName || 'another device').replace(/</g, '&lt;');
+      const otherDev = esc(d.activeDeviceName || 'another device');
       host.innerHTML = `
         <div class="modal-backdrop">
           <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
@@ -214,7 +217,7 @@ function cleanupView() {
 }
 
 function renderAppShell(profile) {
-  const shopName = (profile.shopName || 'POS Podda').replace(/</g, '&lt;');
+  const shopName = esc(profile.shopName || 'POS Podda');
   const sub = getSubscriptionInfo(profile);
   const plan = sub.plan.toUpperCase();
   const isOwner = !profile.role || profile.role === 'owner';
@@ -238,12 +241,12 @@ function renderAppShell(profile) {
 
         ${isOwner ? `
           <button type="button" id="shell-switch-btn" class="btn btn-soft" style="width:100%;padding:8px 10px;font-size:12px;justify-content:space-between;">
-            <span>Counter: <strong>${counterLabel.replace(/</g, '&lt;')}</strong></span>
+            <span>Counter: <strong>${esc(counterLabel)}</strong></span>
             <span>Switch</span>
           </button>
         ` : `
           <div class="app-card" style="padding:8px 10px;font-size:12px;text-align:center;">
-            STAFF: <strong>${counterLabel.replace(/</g, '&lt;')}</strong>
+            STAFF: <strong>${esc(counterLabel)}</strong>
           </div>
         `}
 
@@ -413,12 +416,12 @@ async function openSwitchModal() {
           <label for="sw-user">Select Account</label>
           <select id="sw-user" class="input">
             <option value="__owner__">Owner (Full Access)</option>
-            ${staffList.map((s) => `<option value="${s.id}">${s.name} (${s.role || 'cashier'})</option>`).join('')}
+            ${staffList.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.role || 'cashier')})</option>`).join('')}
           </select>
         </div>
         <div class="field">
           <label for="sw-pin">Enter PIN</label>
-          <input id="sw-pin" class="input" type="password" inputmode="numeric" placeholder="Enter 4-6 digit PIN">
+          <input id="sw-pin" class="input" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" placeholder="Enter 4-6 digit PIN">
         </div>
         <div id="sw-err"></div>
         <button type="button" id="sw-go" class="btn btn-primary" style="width:100%;">Unlock Counter</button>
@@ -427,23 +430,46 @@ async function openSwitchModal() {
   `;
   host.querySelector('#sw-close').addEventListener('click', () => { host.innerHTML = ''; });
   host.querySelector('#sw-go').addEventListener('click', () => {
-    const val = host.querySelector('#sw-user').value;
-    const pin = host.querySelector('#sw-pin').value.trim();
     const errEl = host.querySelector('#sw-err');
+    const now = Date.now();
+    if (now < swPinLockUntil) {
+      const secs = Math.ceil((swPinLockUntil - now) / 1000);
+      errEl.innerHTML = `<div class="alert-err">Too many failed PIN attempts. Try again in ${secs}s.</div>`;
+      return;
+    }
+    const val = host.querySelector('#sw-user').value;
+    const pinCheck = validatePin(host.querySelector('#sw-pin').value);
+    if (!pinCheck.ok) {
+      errEl.innerHTML = `<div class="alert-err">${esc(pinCheck.error)}</div>`;
+      return;
+    }
+    const pin = pinCheck.value;
+    const failPin = (msg) => {
+      swPinFails += 1;
+      if (swPinFails >= 5) {
+        swPinLockUntil = Date.now() + 30000;
+        swPinFails = 0;
+        errEl.innerHTML = '<div class="alert-err">Too many failed PIN attempts. Locked for 30s.</div>';
+      } else {
+        errEl.innerHTML = `<div class="alert-err">${esc(msg)}</div>`;
+      }
+    };
     if (val === '__owner__') {
       if (pin !== ownerPin) {
-        errEl.innerHTML = '<div class="alert-err">Incorrect Owner PIN.</div>';
+        failPin('Incorrect Owner PIN.');
         return;
       }
       setActiveStaff(null);
     } else {
       const st = staffList.find((x) => x.id === val);
       if (!st || pin !== String(st.pin || '')) {
-        errEl.innerHTML = '<div class="alert-err">Incorrect Staff PIN.</div>';
+        failPin('Incorrect Staff PIN.');
         return;
       }
       setActiveStaff({ id: st.id, name: st.name, role: st.role || 'cashier' });
     }
+    swPinFails = 0;
+    swPinLockUntil = 0;
     host.innerHTML = '';
     renderAppShell(currentProfile);
     navigate(getAllowedRoutes()[0]);
@@ -516,6 +542,7 @@ async function navigate(route, opts = {}) {
     };
     currentCleanup = await viewMap[safeRoute]();
   } catch (err) {
+    console.error('[router] failed to load view:', safeRoute, err);
     host.innerHTML = '<div class="alert-err">Could not load this view. Please check your connection and try again.</div>';
   }
 }
@@ -626,7 +653,7 @@ async function boot() {
         appEl.innerHTML = `
           <div class="app-skeleton-wrap">
             <div class="app-skeleton-card">
-              <div class="alert-err">${(err && err.message ? err.message : 'Could not load your account.').replace(/</g, '&lt;')}</div>
+              <div class="alert-err">${esc(err && err.message ? err.message : 'Could not load your account.')}</div>
               <div style="display:flex;gap:8px;justify-content:center;">
                 <button type="button" class="btn btn-primary" onclick="location.reload()">Retry</button>
                 <button type="button" id="err-signout" class="btn btn-ghost">Sign Out</button>

@@ -1,12 +1,13 @@
-const CACHE_NAME = 'pospodda-shell-v20261220c';
+const CACHE_NAME = 'pospodda-shell-v20261224b';
 const APP_SHELL = [
   '/app.html',
-  '/app/app.css?v=20261220c',
-  '/landing/styles.css?v=20261220c',
-  '/app/router.js?v=20261220c',
+  '/app/app.css?v=20261224b',
+  '/landing/styles.css?v=20261224b',
+  '/app/router.js?v=20261224b',
+  '/app/validation.js?v=20261224b',
   '/app/firebase.js',
-  '/app/printing.js?v=20261220c',
-  '/app/sharing.js?v=20261220c',
+  '/app/printing.js?v=20261224b',
+  '/app/sharing.js?v=20261224b',
   '/app/service_utils.js',
   '/manifest.json',
   '/icons/Icon-192.png',
@@ -45,7 +46,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req).then((r) => r || new Response('Offline', { status: 503, statusText: 'Service Unavailable' })))
     );
     return;
   }

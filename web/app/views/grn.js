@@ -1,9 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem } from '../service_utils.js';
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { esc, validateText, validatePhone } from '../validation.js?v=20261224b';
 
 function toDate(v) {
   if (!v) return new Date();
@@ -52,10 +49,11 @@ export async function renderGrn(container, { profile }) {
       <div class="modal-backdrop">
         <div class="app-card app-card--accent modal-card view-enter">
           <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 14px;">Add Supplier</h2>
+          <div id="sup-err"></div>
           <form id="sup-form">
-            <div class="field"><label for="s-name">Contact Name</label><input id="s-name" class="input" required placeholder="e.g. Nimal Silva"></div>
-            <div class="field"><label for="s-comp">Company Name</label><input id="s-comp" class="input" placeholder="e.g. Lanka Distributors"></div>
-            <div class="field"><label for="s-phone">Phone</label><input id="s-phone" class="input" type="tel" placeholder="0771234567"></div>
+            <div class="field"><label for="s-name">Contact Name</label><input id="s-name" class="input" required minlength="2" maxlength="100" placeholder="e.g. Nimal Silva"></div>
+            <div class="field"><label for="s-comp">Company Name</label><input id="s-comp" class="input" maxlength="100" placeholder="e.g. Lanka Distributors"></div>
+            <div class="field"><label for="s-phone">Phone</label><input id="s-phone" class="input" type="tel" maxlength="25" placeholder="0771234567 or +61412345678"></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
               <button type="button" id="sup-cancel" class="btn btn-ghost">Cancel</button>
               <button type="submit" id="sup-save" class="btn btn-primary">Save Supplier</button>
@@ -67,18 +65,33 @@ export async function renderGrn(container, { profile }) {
     modalHost.querySelector('#sup-cancel').addEventListener('click', () => { modalHost.innerHTML = ''; });
     modalHost.querySelector('#sup-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      modalHost.querySelector('#sup-save').disabled = true;
-      const ref = doc(collection(db, 'shops', shopId, 'suppliers'));
-      await setDoc(ref, {
-        id: ref.id,
-        name: modalHost.querySelector('#s-name').value.trim(),
-        companyName: modalHost.querySelector('#s-comp').value.trim() || null,
-        phone: modalHost.querySelector('#s-phone').value.trim() || null,
-        isActive: true,
-        createdAt: Timestamp.now()
-      });
-      modalHost.innerHTML = '';
-      if (window.showAppToast) window.showAppToast('Supplier added.');
+      const saveBtn = modalHost.querySelector('#sup-save');
+      const errEl = modalHost.querySelector('#sup-err');
+      errEl.innerHTML = '';
+      saveBtn.disabled = true;
+      try {
+        const nameCheck = validateText(modalHost.querySelector('#s-name').value, { label: 'Contact name', required: true, min: 2, max: 100 });
+        if (!nameCheck.ok) throw new Error(nameCheck.error);
+        const compCheck = validateText(modalHost.querySelector('#s-comp').value, { label: 'Company name', required: false, max: 100 });
+        if (!compCheck.ok) throw new Error(compCheck.error);
+        const phoneCheck = validatePhone(modalHost.querySelector('#s-phone').value, { label: 'Phone number', required: false });
+        if (!phoneCheck.ok) throw new Error(phoneCheck.error);
+
+        const ref = doc(collection(db, 'shops', shopId, 'suppliers'));
+        await setDoc(ref, {
+          id: ref.id,
+          name: nameCheck.value,
+          companyName: compCheck.value || null,
+          phone: phoneCheck.value || null,
+          isActive: true,
+          createdAt: Timestamp.now()
+        });
+        modalHost.innerHTML = '';
+        if (window.showAppToast) window.showAppToast('Supplier added.');
+      } catch (err) {
+        errEl.innerHTML = `<div class="alert-err">${esc(err && err.message ? err.message : 'Could not add supplier.')}</div>`;
+        saveBtn.disabled = false;
+      }
     });
   }
 

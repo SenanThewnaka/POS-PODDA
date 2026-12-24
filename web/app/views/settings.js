@@ -1,9 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
-import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261214b';
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261224b';
+import { esc, validateText, validatePhone, validateVatNumber, isSafeImageDataUrl } from '../validation.js?v=20261224b';
 
 export async function renderSettings(container, { profile, onRefreshProfile }) {
   const { db, doc, updateDoc } = await getFirestoreModule();
@@ -17,10 +14,10 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
 
       <div class="pos-layout">
         <form id="set-form" class="app-card app-card--accent" style="padding:24px;">
-          <div class="field"><label for="st-shop">Shop Name</label><input id="st-shop" class="input" required value="${esc(profile.shopName || '')}"></div>
-          <div class="field"><label for="st-addr">Shop Address</label><input id="st-addr" class="input" value="${esc(profile.shopAddress || '')}" placeholder="No. 12, Main Street, Colombo"></div>
-          <div class="field"><label for="st-mob">Shop Phone</label><input id="st-mob" class="input" value="${esc(profile.shopMobile || profile.mobile || '')}"></div>
-          <div class="field"><label for="st-foot">Receipt Footer Message</label><input id="st-foot" class="input" value="${esc(profile.invoiceFooterMessage || 'Thank you! Come again.')}"></div>
+          <div class="field"><label for="st-shop">Shop Name</label><input id="st-shop" class="input" required minlength="2" maxlength="100" value="${esc(profile.shopName || '')}"></div>
+          <div class="field"><label for="st-addr">Shop Address</label><input id="st-addr" class="input" maxlength="300" value="${esc(profile.shopAddress || '')}" placeholder="No. 12, Main Street, Colombo"></div>
+          <div class="field"><label for="st-mob">Shop Phone</label><input id="st-mob" class="input" type="tel" maxlength="25" value="${esc(profile.shopMobile || profile.mobile || '')}" placeholder="0771234567 or +61412345678"></div>
+          <div class="field"><label for="st-foot">Receipt Footer Message</label><input id="st-foot" class="input" maxlength="500" value="${esc(profile.invoiceFooterMessage || 'Thank you! Come again.')}"></div>
           <div class="field">
             <label>Shop Logo (for Thermal &amp; A4 Bills)</label>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -39,7 +36,7 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
             <label for="st-vat" style="font-size:13.5px;font-weight:700;">VAT Registered Shop</label>
           </div>
           <div id="st-vat-fields" style="display:${profile.isVatRegistered ? 'grid' : 'none'};grid-template-columns:1.4fr 1fr;gap:10px;margin-bottom:14px;">
-            <div class="field" style="margin:0;"><label for="st-vat-num">VAT Reg. Number</label><input id="st-vat-num" class="input" value="${esc(profile.vatNumber || '')}" placeholder="123456789-7000"></div>
+            <div class="field" style="margin:0;"><label for="st-vat-num">VAT Reg. Number</label><input id="st-vat-num" class="input" maxlength="50" value="${esc(profile.vatNumber || '')}" placeholder="123456789-7000"></div>
             <div class="field" style="margin:0;"><label for="st-vat-pct">VAT %</label><input id="st-vat-pct" class="input" type="number" min="0" max="100" step="0.5" value="${Number(profile.vatPercentage || 18)}"></div>
           </div>
           <button type="submit" id="st-save" class="btn btn-primary" style="width:100%;padding:13px;">Save Shop Settings</button>
@@ -240,7 +237,8 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
   let pvFmt = getPrintSettings().paper || 'thermal80';
 
   function syncLogoUi() {
-    const logo = getShopLogo();
+    const rawLogo = getShopLogo();
+    const logo = isSafeImageDataUrl(rawLogo) ? rawLogo : '';
     logoThumb.src = logo || '';
     logoThumb.style.display = logo ? 'block' : 'none';
     logoClear.style.display = logo ? 'inline-flex' : 'none';
@@ -251,7 +249,8 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
     const addr = esc(aIn.value || '');
     const mob = mIn.value ? 'Tel: ' + esc(mIn.value) : '';
     const foot = esc(fIn.value || 'Thank you! Come again.');
-    const logo = printLogoCb.checked ? getShopLogo() : '';
+    const rawLogo = printLogoCb.checked ? getShopLogo() : '';
+    const logo = isSafeImageDataUrl(rawLogo) ? rawLogo : '';
 
     container.querySelectorAll('.pv-tab').forEach((b) => {
       const active = b.dataset.fmt === pvFmt;
@@ -317,6 +316,16 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
   logoFile.addEventListener('change', () => {
     const file = logoFile.files && logoFile.files[0];
     if (!file) return;
+    if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) {
+      if (window.showAppToast) window.showAppToast('Please choose a PNG, JPG, WebP, or GIF image.', true);
+      logoFile.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      if (window.showAppToast) window.showAppToast('Logo file must be smaller than 2 MB.', true);
+      logoFile.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
@@ -351,13 +360,24 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
     btn.disabled = true;
     btn.textContent = 'Saving...';
     try {
+      const shopCheck = validateText(sIn.value, { label: 'Shop name', required: true, min: 2, max: 100 });
+      if (!shopCheck.ok) throw new Error(shopCheck.error);
+      const addrCheck = validateText(aIn.value, { label: 'Shop address', required: false, max: 300 });
+      if (!addrCheck.ok) throw new Error(addrCheck.error);
+      const mobCheck = validatePhone(mIn.value, { label: 'Shop phone', required: false });
+      if (!mobCheck.ok) throw new Error(mobCheck.error);
+      const footCheck = validateText(fIn.value, { label: 'Receipt footer', required: false, max: 500 });
+      if (!footCheck.ok) throw new Error(footCheck.error);
+      const vatCheck = validateVatNumber(container.querySelector('#st-vat-num').value);
+      if (!vatCheck.ok) throw new Error(vatCheck.error);
+
       await updateDoc(doc(db, 'users', profile.uid), {
-        shopName: sIn.value.trim(),
-        shopAddress: aIn.value.trim(),
-        shopMobile: mIn.value.trim(),
-        invoiceFooterMessage: fIn.value.trim(),
+        shopName: shopCheck.value,
+        shopAddress: addrCheck.value,
+        shopMobile: mobCheck.value,
+        invoiceFooterMessage: footCheck.value,
         isVatRegistered: vatChk.checked,
-        vatNumber: container.querySelector('#st-vat-num').value.trim() || null,
+        vatNumber: vatCheck.value || null,
         vatPercentage: Math.max(0, Math.min(100, Number(container.querySelector('#st-vat-pct').value || 18)))
       });
       if (window.showAppToast) window.showAppToast('Shop settings saved!');
