@@ -49,11 +49,14 @@ function loadPayHereSdk() {
 export function renderPlans(container, { profile, onRefreshProfile }) {
   let cycleKey = 'quarterly';
   const currentPlan = (profile.plan || 'trial').toUpperCase();
+  const activePlan = currentPlan.toLowerCase();
+  const activeCycle = String(profile.billingCycle || '').toLowerCase();
   const isPaidPlan = currentPlan === 'PLUS' || currentPlan === 'PRO';
   const expDateObj = profile.expiryDate && typeof profile.expiryDate.toDate === 'function'
     ? profile.expiryDate.toDate()
     : (profile.expiryDate ? new Date(profile.expiryDate) : null);
   const expStr = expDateObj && !Number.isNaN(expDateObj.getTime()) ? expDateObj.toLocaleDateString('en-GB') : '';
+  const isActivePaid = isPaidPlan && String(profile.subscriptionStatus || '').toLowerCase() === 'active' && (!expDateObj || expDateObj > new Date());
 
   container.innerHTML = `
     <div class="view-enter">
@@ -176,7 +179,38 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     container.querySelector('#inapp-pro-price').textContent = `LKR ${c.pro.toLocaleString('en-US')}`;
     container.querySelector('#inapp-pro-per').textContent = `/ ${c.label.toLowerCase()}`;
     container.querySelector('#inapp-pro-note').textContent = c.proNote;
+
+    container.querySelectorAll('.js-whop-btn').forEach((btn) => {
+      const tier = btn.dataset.tier;
+      if (isActivePaid && !profile.cancelAtPeriodEnd && activePlan === tier && activeCycle === cycleKey) {
+        btn.disabled = true;
+        btn.textContent = 'Current Active Plan';
+        btn.style.opacity = '0.65';
+        btn.style.cursor = 'not-allowed';
+      } else if (isActivePaid && activePlan === 'pro' && tier === 'plus') {
+        btn.disabled = true;
+        btn.textContent = 'Cancel Pro First to Downgrade';
+        btn.style.opacity = '0.65';
+        btn.style.cursor = 'not-allowed';
+      } else if (isActivePaid && activePlan === 'plus' && tier === 'pro') {
+        btn.disabled = false;
+        btn.textContent = 'Upgrade to Pro';
+        btn.style.opacity = '';
+        btn.style.cursor = '';
+      } else if (isActivePaid && activePlan === tier && activeCycle !== cycleKey) {
+        btn.disabled = false;
+        btn.textContent = `Switch to ${c.label}`;
+        btn.style.opacity = '';
+        btn.style.cursor = '';
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Pay Online (Card / Apple Pay)';
+        btn.style.opacity = '';
+        btn.style.cursor = '';
+      }
+    });
   }
+  updatePrices();
 
   async function copyAcc() {
     try {

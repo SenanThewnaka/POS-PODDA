@@ -508,8 +508,31 @@ function getWhopWebhookSecret() {
   return (whopWebhookSecret.value() || process.env.WHOP_WEBHOOK_SECRET || "").trim();
 }
 
+async function cancelWhopMembershipAtPeriodEnd(membershipId, apiKey) {
+  if (!membershipId || !apiKey) return false;
+  try {
+    const resp = await fetch(`https://api.whop.com/api/v1/memberships/${encodeURIComponent(membershipId)}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ cancel_at_period_end: true }),
+    });
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      console.warn("Whop auto-cancel previous membership failed:", resp.status, body.slice(0, 200));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("Whop auto-cancel previous membership error:", err.message);
+    return false;
+  }
+}
+
 async function activateSubscriptionCheckout({ checkoutRef, paymentId = null, membershipId = null, provider = "whop" }) {
-  return db.runTransaction(async (transaction) => {
+  const result = await db.runTransaction(async (transaction) => {
     const freshCheckout = await transaction.get(checkoutRef);
     if (!freshCheckout.exists) return null;
 
@@ -539,7 +562,9 @@ async function activateSubscriptionCheckout({ checkoutRef, paymentId = null, mem
     const durationDays = Number(freshData.durationDays) || 30;
 
     const freshUser = await transaction.get(userRef);
-    const newExpiry = expiryFromUserData(freshUser.exists ? freshUser.data() : {}, durationDays);
+    const freshUserData = freshUser.exists ? freshUser.data() : {};
+    const previousWhopMembershipId = typeof freshUserData.whopMembershipId === "string" ? freshUserData.whopMembershipId : null;
+    const newExpiry = expiryFromUserData(freshUserData, durationDays);
 
     const checkoutUpdate = {
       provider,
@@ -566,8 +591,21 @@ async function activateSubscriptionCheckout({ checkoutRef, paymentId = null, mem
     if (membershipId) userUpdate.whopMembershipId = membershipId;
     transaction.update(userRef, userUpdate);
 
-    return { alreadyActivated: false, tier, cycleKey, userId: uid, expiryDate: newExpiry.toISOString() };
+    return {
+      alreadyActivated: false,
+      tier,
+      cycleKey,
+      userId: uid,
+      expiryDate: newExpiry.toISOString(),
+      previousWhopMembershipId,
+    };
   });
+
+  if (membershipId && result?.previousWhopMembershipId && result.previousWhopMembershipId !== membershipId) {
+    await cancelWhopMembershipAtPeriodEnd(result.previousWhopMembershipId, getWhopApiKey());
+  }
+
+  return result;
 }
 
 // Export Admin Panel Cloud Functions
@@ -603,6 +641,23 @@ exports.createWhopCheckout = onCall(
     }
 
     const uid = request.auth.uid;
+    const userDoc = await db.collection("users").doc(uid).get();
+    if (userDoc.exists) {
+      const uData = userDoc.data() || {};
+      const uPlan = String(uData.plan || "trial").toLowerCase();
+      const uCycle = String(uData.billingCycle || "").toLowerCase();
+      const uStatus = String(uData.subscriptionStatus || "").toLowerCase();
+      const expDate = uData.expiryDate && typeof uData.expiryDate.toDate === "function" ? uData.expiryDate.toDate() : null;
+      const isActivePaid = (uPlan === "plus" || uPlan === "pro") && uStatus === "active" && expDate && expDate > new Date();
+
+      if (isActivePaid && !uData.cancelAtPeriodEnd && uPlan === cleanTier && uCycle === cleanCycle) {
+        throw new HttpsError("failed-precondition", "You are already on this active auto-renewing plan.");
+      }
+      if (isActivePaid && uPlan === "pro" && cleanTier === "plus") {
+        throw new HttpsError("failed-precondition", "You currently have an active Pro plan. Cancel auto-renewal first, then switch to Plus once your Pro period ends.");
+      }
+    }
+
     const checkoutId = `whop_${crypto.randomBytes(10).toString("hex")}`;
     const checkoutRef = db.collection("subscription_checkouts").doc(checkoutId);
     const redirectUrl = `${getAppBaseUrl()}/app.html?whop_checkout=${encodeURIComponent(checkoutId)}#plans`;
@@ -754,7 +809,7 @@ exports.verifyWhopCheckout = onCall(
  * Receives signed Standard Webhooks events from Whop and activates subscriptions reliably.
  */
 exports.whopWebhook = onRequest(
-  { cors: false, secrets: [whopWebhookSecret] },
+  { cors: false, secrets: [whopWebhookSecret, whopApiKey] },
   async (req, res) => {
     if (req.method !== "POST") {
       return res.status(405).send("Method Not Allowed");
