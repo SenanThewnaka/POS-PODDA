@@ -369,24 +369,29 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
       if (onRefreshProfile) await onRefreshProfile();
     };
 
-    if (isSafeHttpsUrl(purchaseUrl)) {
-      window.open(purchaseUrl, '_blank', 'noopener');
-    }
-
     modalHost.innerHTML = `
       <div class="modal-backdrop">
-        <div class="app-card app-card--accent modal-card view-enter" style="max-width:460px;text-align:center;">
-          <img src="assets/3d/shield-pay.png" alt="Whop Checkout" style="width:60px;height:60px;object-fit:contain;margin-bottom:8px;">
-          <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 6px;">Complete Your Payment</h2>
-          <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-muted);">
-            <strong>${esc(planLabel)}</strong> (${esc(cycleLabel)}) · <strong style="color:var(--brand-cerulean);">LKR ${Number(priceLkr || 0).toLocaleString('en-US')}</strong>
-          </p>
-          <div id="whop-modal-status" style="margin-bottom:14px;">
-            <div class="alert-ok" style="font-size:12.5px;">Waiting for payment confirmation... Once you finish paying on Whop, your plan activates automatically.</div>
+        <div class="app-card app-card--accent modal-card view-enter" style="max-width:540px;max-height:92vh;overflow-y:auto;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+            <div>
+              <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Complete Payment</h2>
+              <div style="font-size:12.5px;color:var(--text-muted);">
+                ${esc(planLabel)} · ${esc(cycleLabel)} · <strong style="color:var(--brand-cerulean);">LKR ${Number(priceLkr || 0).toLocaleString('en-US')}</strong>
+              </div>
+            </div>
+            <button type="button" id="whop-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
           </div>
-          ${isSafeHttpsUrl(purchaseUrl) ? `<a href="${esc(purchaseUrl)}" target="_blank" rel="noopener" class="btn btn-primary" style="width:100%;margin-bottom:10px;">Open Whop Checkout Page</a>` : ''}
-          <button type="button" id="whop-check-btn" class="btn btn-soft" style="width:100%;margin-bottom:10px;">I Have Completed Payment · Check Now</button>
-          <button type="button" id="whop-close" class="btn btn-ghost" style="width:100%;">Cancel</button>
+          <div id="whop-modal-status" style="margin-bottom:10px;"></div>
+          <iframe
+            src="${esc(purchaseUrl)}"
+            title="Whop Secure Checkout"
+            allow="payment *; clipboard-write"
+            style="width:100%;height:560px;border:1px solid var(--border-subtle);border-radius:12px;background:#fff;display:block;">
+          </iframe>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+            <button type="button" id="whop-check-btn" class="btn btn-soft" style="flex:1;font-size:12.5px;">I Paid · Check Activation</button>
+            ${isSafeHttpsUrl(purchaseUrl) ? `<a href="${esc(purchaseUrl)}" target="_blank" rel="noopener" class="btn btn-ghost" style="flex:1;text-align:center;font-size:12.5px;">Open in New Tab</a>` : ''}
+          </div>
         </div>
       </div>
     `;
