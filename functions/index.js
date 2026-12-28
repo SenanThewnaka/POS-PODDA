@@ -508,40 +508,63 @@ function getWhopWebhookSecret() {
   return (whopWebhookSecret.value() || process.env.WHOP_WEBHOOK_SECRET || "").trim();
 }
 
-async function activateSubscriptionCheckout({ checkoutRef, paymentId, provider = "whop" }) {
+async function activateSubscriptionCheckout({ checkoutRef, paymentId = null, membershipId = null, provider = "whop" }) {
   return db.runTransaction(async (transaction) => {
     const freshCheckout = await transaction.get(checkoutRef);
     if (!freshCheckout.exists) return null;
 
     const freshData = freshCheckout.data();
-    if (freshData.status === "completed" || freshData.activatedAt) {
-      return { alreadyActivated: true, tier: freshData.tier, cycleKey: freshData.cycleKey, userId: freshData.userId };
+    const processed = Array.isArray(freshData.processedPaymentIds) ? freshData.processedPaymentIds : [];
+    const uid = freshData.userId;
+    const userRef = db.collection("users").doc(uid);
+
+    if (paymentId) {
+      if (processed.includes(paymentId) || freshData.paymentId === paymentId) {
+        if (membershipId && !freshData.whopMembershipId) {
+          transaction.update(checkoutRef, { whopMembershipId: membershipId });
+          transaction.update(userRef, { whopMembershipId: membershipId });
+        }
+        return { alreadyActivated: true, tier: freshData.tier, cycleKey: freshData.cycleKey, userId: uid };
+      }
+    } else if (freshData.status === "completed" || freshData.activatedAt) {
+      if (membershipId && !freshData.whopMembershipId) {
+        transaction.update(checkoutRef, { whopMembershipId: membershipId });
+        transaction.update(userRef, { whopMembershipId: membershipId });
+      }
+      return { alreadyActivated: true, tier: freshData.tier, cycleKey: freshData.cycleKey, userId: uid };
     }
 
-    const uid = freshData.userId;
     const tier = (freshData.tier || "plus").toLowerCase();
     const cycleKey = (freshData.cycleKey || "monthly").toLowerCase();
     const durationDays = Number(freshData.durationDays) || 30;
-    const userRef = db.collection("users").doc(uid);
 
     const freshUser = await transaction.get(userRef);
     const newExpiry = expiryFromUserData(freshUser.exists ? freshUser.data() : {}, durationDays);
 
-    transaction.update(checkoutRef, {
+    const checkoutUpdate = {
       provider,
-      paymentId: paymentId || freshData.paymentId || null,
       status: "completed",
       paymentStatus: "succeeded",
-      activatedAt: FieldValue.serverTimestamp(),
-    });
+      lastRenewedAt: FieldValue.serverTimestamp(),
+    };
+    if (!freshData.activatedAt) checkoutUpdate.activatedAt = FieldValue.serverTimestamp();
+    if (paymentId) {
+      checkoutUpdate.paymentId = paymentId;
+      checkoutUpdate.processedPaymentIds = FieldValue.arrayUnion(paymentId);
+    }
+    if (membershipId) checkoutUpdate.whopMembershipId = membershipId;
+    transaction.update(checkoutRef, checkoutUpdate);
 
-    transaction.update(userRef, {
+    const userUpdate = {
       plan: tier,
       currentPlan: tier,
       subscriptionStatus: "active",
       billingCycle: cycleKey,
       expiryDate: Timestamp.fromDate(newExpiry),
-    });
+      cancelAtPeriodEnd: false,
+    };
+    if (membershipId) userUpdate.whopMembershipId = membershipId;
+    transaction.update(userRef, userUpdate);
 
     return { alreadyActivated: false, tier, cycleKey, userId: uid, expiryDate: newExpiry.toISOString() };
   });
@@ -709,9 +732,11 @@ exports.verifyWhopCheckout = onCall(
       throw new HttpsError("permission-denied", "Payment does not match this checkout session.");
     }
 
+    const membershipId = payment.membership?.id || payment.membership_id || null;
     const result = await activateSubscriptionCheckout({
       checkoutRef,
       paymentId: payment.id || cleanReceiptId,
+      membershipId,
       provider: "whop",
     });
 
@@ -748,19 +773,94 @@ exports.whopWebhook = onRequest(
       const meta = data.metadata || data.payment?.metadata || {};
       const checkoutId = typeof meta.checkoutId === "string" ? meta.checkoutId.trim() : "";
 
-      if ((eventType === "payment.succeeded" || eventType === "membership.activated") && checkoutId) {
+      if (eventType === "payment.succeeded" && checkoutId) {
         const checkoutRef = db.collection("subscription_checkouts").doc(checkoutId);
         await activateSubscriptionCheckout({
           checkoutRef,
           paymentId: data.id || data.payment?.id || null,
+          membershipId: data.membership?.id || data.membership_id || null,
           provider: "whop",
         });
+      } else if (eventType === "membership.activated" && checkoutId) {
+        const checkoutRef = db.collection("subscription_checkouts").doc(checkoutId);
+        await activateSubscriptionCheckout({
+          checkoutRef,
+          paymentId: null,
+          membershipId: data.id || data.membership?.id || null,
+          provider: "whop",
+        });
+      } else if (eventType === "membership.updated" || eventType === "membership.deactivated") {
+        const cancelAtEnd = data.cancel_at_period_end === true || eventType === "membership.deactivated";
+        if (cancelAtEnd) {
+          let targetUid = typeof meta.userId === "string" ? meta.userId.trim() : "";
+          if (!targetUid && data.id) {
+            const uSnap = await db.collection("users").where("whopMembershipId", "==", data.id).limit(1).get();
+            if (!uSnap.empty) targetUid = uSnap.docs[0].id;
+          }
+          if (targetUid) {
+            await db.collection("users").doc(targetUid).update({ cancelAtPeriodEnd: true }).catch(() => {});
+          }
+        }
       }
 
       return res.status(200).json({ received: true });
     } catch (err) {
       console.error("Whop webhook processing error:", err.message);
       return res.status(500).json({ error: "Webhook processing failed" });
+    }
+  }
+);
+
+/**
+ * Callable Function: cancelWhopSubscription
+ * Cancels auto-renewal at period end via Whop API (keeping access until expiryDate).
+ */
+exports.cancelWhopSubscription = onCall(
+  { cors: true, secrets: [whopApiKey] },
+  async (request) => {
+    if (!request.auth || !request.auth.uid) {
+      throw new HttpsError("unauthenticated", "You must be logged in to manage your subscription.");
+    }
+
+    const uid = request.auth.uid;
+    const userRef = db.collection("users").doc(uid);
+    const userDoc = await userRef.get();
+    if (!userDoc.exists) {
+      throw new HttpsError("not-found", "User profile not found.");
+    }
+
+    const userData = userDoc.data() || {};
+    const membershipId = typeof userData.whopMembershipId === "string" ? userData.whopMembershipId.trim() : "";
+    if (!membershipId) {
+      return { cancelled: false, portalUrl: "https://whop.com/hub", reason: "no_membership_id" };
+    }
+
+    const apiKey = getWhopApiKey();
+    if (!apiKey) {
+      return { cancelled: false, portalUrl: "https://whop.com/hub", reason: "missing_api_key" };
+    }
+
+    try {
+      const resp = await fetch(`https://api.whop.com/api/v1/memberships/${encodeURIComponent(membershipId)}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ cancel_at_period_end: true }),
+      });
+
+      if (!resp.ok) {
+        const body = await resp.text().catch(() => "");
+        console.warn("Whop cancel_at_period_end returned:", resp.status, body.slice(0, 200));
+        return { cancelled: false, portalUrl: "https://whop.com/hub", reason: "portal_required" };
+      }
+
+      await userRef.update({ cancelAtPeriodEnd: true });
+      return { cancelled: true, mode: "at_period_end" };
+    } catch (err) {
+      console.error("cancelWhopSubscription error:", err.message);
+      return { cancelled: false, portalUrl: "https://whop.com/hub", reason: "portal_required" };
     }
   }
 );

@@ -1,5 +1,6 @@
 import { getFunctionsModule } from '../firebase.js';
 import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
+import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
 
 const PAYHERE_ENABLED = false;
 const WHOP_ENABLED = true;
@@ -48,6 +49,11 @@ function loadPayHereSdk() {
 export function renderPlans(container, { profile, onRefreshProfile }) {
   let cycleKey = 'quarterly';
   const currentPlan = (profile.plan || 'trial').toUpperCase();
+  const isPaidPlan = currentPlan === 'PLUS' || currentPlan === 'PRO';
+  const expDateObj = profile.expiryDate && typeof profile.expiryDate.toDate === 'function'
+    ? profile.expiryDate.toDate()
+    : (profile.expiryDate ? new Date(profile.expiryDate) : null);
+  const expStr = expDateObj && !Number.isNaN(expDateObj.getTime()) ? expDateObj.toLocaleDateString('en-GB') : '';
 
   container.innerHTML = `
     <div class="view-enter">
@@ -57,13 +63,24 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
+              ${profile.cancelAtPeriodEnd ? '<span class="pill-badge" style="font-size:10px;">AUTO-RENEWAL OFF</span>' : ''}
               <span class="pill-badge pill-badge--ok" style="font-size:10px;">INSTANT CARD CHECKOUT (WHOP)</span>
               <span class="pill-badge" style="font-size:10px;">HNB BANK TRANSFER</span>
             </div>
             <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Upgrade or Renew Subscription (LKR)</h1>
-            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay online instantly in-app by <strong>Card / Apple Pay / Google Pay (Whop)</strong> or via <strong>HNB Bank Transfer</strong>.</p>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);">
+              ${profile.cancelAtPeriodEnd && expStr
+                ? `Auto-renewal is cancelled. Full access continues until <strong>${esc(expStr)}</strong>.`
+                : 'Pay online instantly in-app by <strong>Card / Apple Pay / Google Pay (Whop)</strong> or via <strong>HNB Bank Transfer</strong>.'}
+            </p>
           </div>
         </div>
+        ${isPaidPlan ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${!profile.cancelAtPeriodEnd && profile.whopMembershipId ? '<button type="button" id="plans-cancel-sub" class="btn btn-soft" style="font-size:12px;color:#DC2626;">Cancel Auto-Renewal</button>' : ''}
+            <a href="https://whop.com/hub" target="_blank" rel="noopener" class="btn btn-ghost" style="font-size:12px;">Manage on Whop</a>
+          </div>
+        ` : ''}
       </div>
 
       <div class="toggle-wrap" style="margin-bottom:22px;">
@@ -171,6 +188,39 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
   }
 
   container.querySelector('#plans-copy-acc').addEventListener('click', copyAcc);
+
+  const cancelSubBtn = container.querySelector('#plans-cancel-sub');
+  if (cancelSubBtn) {
+    cancelSubBtn.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'Cancel Auto-Renewal?',
+        message: `You will keep full access${expStr ? ` until ${expStr}` : ' until the end of your current paid period'} and will not be billed again.`,
+        confirmText: 'Cancel Auto-Renewal',
+        danger: true
+      });
+      if (!ok) return;
+      cancelSubBtn.disabled = true;
+      cancelSubBtn.textContent = 'Cancelling...';
+      try {
+        const { functions, httpsCallable } = await getFunctionsModule();
+        const cancelFn = httpsCallable(functions, 'cancelWhopSubscription');
+        const res = await cancelFn();
+        const data = res.data || {};
+        if (data.cancelled) {
+          if (window.showAppToast) window.showAppToast('Auto-renewal cancelled. Access remains active until period end.');
+          if (onRefreshProfile) await onRefreshProfile();
+        } else {
+          msgBox.innerHTML = '<div class="alert-ok">Manage or cancel your recurring billing directly on your <a href="https://whop.com/hub" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:700;">Whop Billing Portal</a>.</div>';
+          cancelSubBtn.disabled = false;
+          cancelSubBtn.textContent = 'Cancel Auto-Renewal';
+        }
+      } catch (err) {
+        msgBox.innerHTML = `<div class="alert-err">${esc((err?.message || 'Could not cancel subscription.').replace(/Firebase:\s*/i, ''))}</div>`;
+        cancelSubBtn.disabled = false;
+        cancelSubBtn.textContent = 'Cancel Auto-Renewal';
+      }
+    });
+  }
 
   container.querySelectorAll('.cycle-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
