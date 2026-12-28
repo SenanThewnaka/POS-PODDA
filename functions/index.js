@@ -497,6 +497,9 @@ exports.verifyPaymentSession = onCall({ cors: true }, async (request) => {
   };
 });
 
+// Export Admin Panel Cloud Functions
+Object.assign(exports, require("./admin_functions"));
+
 // Export pure helpers for unit testing
 exports._payhereHelpers = {
   md5Upper,
