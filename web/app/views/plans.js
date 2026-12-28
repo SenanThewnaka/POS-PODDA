@@ -4,23 +4,6 @@ import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
 const PAYHERE_ENABLED = false;
 const WHOP_ENABLED = true;
 
-function loadWhopEmbedScript() {
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[src*="js.whop.com/static/checkout/index.js"]');
-    if (existing) {
-      resolve();
-      return;
-    }
-    const loader = document.createElement('script');
-    loader.src = 'https://js.whop.com/static/checkout/loader.js';
-    loader.async = true;
-    loader.defer = true;
-    loader.onload = () => resolve();
-    loader.onerror = () => reject(new Error('Could not load Whop checkout script.'));
-    document.head.appendChild(loader);
-  });
-}
-
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
   quarterly: { label: '3 Months', plus: 4200, pro: 7900, plusNote: 'Save Rs. 300', proNote: 'Save Rs. 800' },
@@ -366,67 +349,44 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     return null;
   }
 
-  function openWhopEmbedModal({ checkoutId, planId, sessionId, purchaseUrl, tier, cycleKey: ck, priceLkr }) {
+  function openWhopCheckoutModal({ checkoutId, purchaseUrl, tier, cycleKey: ck, priceLkr }) {
     const planLabel = tier === 'pro' ? 'POS Podda Pro' : 'POS Podda Plus (+)';
     const cycleLabel = (CYCLES[ck] && CYCLES[ck].label) || ck;
-    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-    const safeEmail = String(profile.email || '').endsWith('.sme') ? '' : String(profile.email || '');
-    const safeName = String(profile.name || profile.shopName || '');
+    let pollTimer = null;
+    let closed = false;
 
     const cleanup = () => {
-      try { delete window.posPoddaWhopComplete; } catch { window.posPoddaWhopComplete = undefined; }
+      closed = true;
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       modalHost.innerHTML = '';
     };
 
-    window.posPoddaWhopComplete = async (_completedPlanId, receiptId) => {
-      const statusEl = modalHost.querySelector('#whop-modal-status');
-      if (statusEl) {
-        statusEl.innerHTML = '<div class="alert-ok">Payment received! Activating your plan...</div>';
-      }
-      try {
-        const verified = await verifyWhopSession(checkoutId, receiptId || '', 5);
-        if (verified) {
-          if (window.showAppToast) window.showAppToast(`${planLabel} activated!`);
-          msgBox.innerHTML = `<div class="alert-ok">${esc(planLabel)} is now active!</div>`;
-          cleanup();
-          if (onRefreshProfile) await onRefreshProfile();
-        } else if (statusEl) {
-          statusEl.innerHTML = '<div class="alert-ok">Payment submitted! Confirmation is syncing—click "Check Activation" below in a few seconds.</div>';
-        }
-      } catch (err) {
-        if (statusEl) {
-          statusEl.innerHTML = `<div class="alert-err">${esc((err?.message || 'Verification pending.').replace(/Firebase:\s*/i, ''))}</div>`;
-        }
-      }
+    const handleActivated = async () => {
+      if (closed) return;
+      if (window.showAppToast) window.showAppToast(`${planLabel} activated!`);
+      msgBox.innerHTML = `<div class="alert-ok">${esc(planLabel)} is now active!</div>`;
+      cleanup();
+      if (onRefreshProfile) await onRefreshProfile();
     };
+
+    if (isSafeHttpsUrl(purchaseUrl)) {
+      window.open(purchaseUrl, '_blank', 'noopener');
+    }
 
     modalHost.innerHTML = `
       <div class="modal-backdrop">
-        <div class="app-card app-card--accent modal-card view-enter" style="max-width:540px;max-height:92vh;overflow-y:auto;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-            <div>
-              <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Complete Payment</h2>
-              <div style="font-size:12.5px;color:var(--text-muted);">${esc(planLabel)} · ${esc(cycleLabel)} · <strong style="color:var(--brand-cerulean);">LKR ${Number(priceLkr || 0).toLocaleString('en-US')}</strong></div>
-            </div>
-            <button type="button" id="whop-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
+        <div class="app-card app-card--accent modal-card view-enter" style="max-width:460px;text-align:center;">
+          <img src="assets/3d/shield-pay.png" alt="Whop Checkout" style="width:60px;height:60px;object-fit:contain;margin-bottom:8px;">
+          <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 6px;">Complete Your Payment</h2>
+          <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-muted);">
+            <strong>${esc(planLabel)}</strong> (${esc(cycleLabel)}) · <strong style="color:var(--brand-cerulean);">LKR ${Number(priceLkr || 0).toLocaleString('en-US')}</strong>
+          </p>
+          <div id="whop-modal-status" style="margin-bottom:14px;">
+            <div class="alert-ok" style="font-size:12.5px;">Waiting for payment confirmation... Once you finish paying on Whop, your plan activates automatically.</div>
           </div>
-          <div id="whop-modal-status" style="margin-bottom:10px;"></div>
-          <div
-            id="whop-embed-slot"
-            data-whop-checkout-plan-id="${esc(planId)}"
-            data-whop-checkout-session="${esc(sessionId)}"
-            data-whop-checkout-theme="${theme}"
-            ${safeEmail ? `data-whop-checkout-prefill-email="${esc(safeEmail)}"` : ''}
-            ${safeName ? `data-whop-checkout-prefill-name="${esc(safeName)}"` : ''}
-            data-whop-checkout-skip-redirect="true"
-            data-whop-checkout-on-complete="posPoddaWhopComplete"
-            style="min-height:360px;">
-            <div class="app-card" style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px;">Loading secure checkout...</div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-            <button type="button" id="whop-check-btn" class="btn btn-soft" style="flex:1;font-size:12.5px;">I Paid · Check Activation</button>
-            ${isSafeHttpsUrl(purchaseUrl) ? `<a href="${esc(purchaseUrl)}" target="_blank" rel="noopener" class="btn btn-ghost" style="flex:1;text-align:center;font-size:12.5px;">Open in New Tab</a>` : ''}
-          </div>
+          ${isSafeHttpsUrl(purchaseUrl) ? `<a href="${esc(purchaseUrl)}" target="_blank" rel="noopener" class="btn btn-primary" style="width:100%;margin-bottom:10px;">Open Whop Checkout Page</a>` : ''}
+          <button type="button" id="whop-check-btn" class="btn btn-soft" style="width:100%;margin-bottom:10px;">I Have Completed Payment · Check Now</button>
+          <button type="button" id="whop-close" class="btn btn-ghost" style="width:100%;">Cancel</button>
         </div>
       </div>
     `;
@@ -440,38 +400,32 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
       try {
         const verified = await verifyWhopSession(checkoutId, '', 2);
         if (verified) {
-          if (window.showAppToast) window.showAppToast(`${planLabel} activated!`);
-          msgBox.innerHTML = `<div class="alert-ok">${esc(planLabel)} is now active!</div>`;
-          cleanup();
-          if (onRefreshProfile) await onRefreshProfile();
+          await handleActivated();
         } else if (statusEl) {
-          statusEl.innerHTML = '<div class="alert-err">Payment not confirmed yet. Complete checkout above or wait a moment and try again.</div>';
+          statusEl.innerHTML = '<div class="alert-err" style="font-size:12.5px;">Payment not confirmed yet. Complete checkout on the Whop tab, or wait a moment and try again.</div>';
         }
       } catch (err) {
         if (statusEl) statusEl.innerHTML = `<div class="alert-err">${esc((err?.message || 'Check failed.').replace(/Firebase:\s*/i, ''))}</div>`;
       } finally {
-        checkBtn.disabled = false;
-        checkBtn.textContent = 'I Paid · Check Activation';
+        if (!closed) {
+          checkBtn.disabled = false;
+          checkBtn.textContent = 'I Have Completed Payment · Check Now';
+        }
       }
     });
 
-    loadWhopEmbedScript()
-      .then(() => {
-        // Ensure Whop mounts the newly inserted node even if index.js was already loaded earlier
-        setTimeout(() => {
-          const slot = modalHost.querySelector('#whop-embed-slot');
-          if (slot && !slot.querySelector('iframe')) {
-            const s = document.createElement('script');
-            s.src = `https://js.whop.com/static/checkout/index.js?t=${Date.now()}`;
-            s.async = true;
-            document.head.appendChild(s);
-          }
-        }, 350);
-      })
-      .catch((err) => {
-        const statusEl = modalHost.querySelector('#whop-modal-status');
-        if (statusEl) statusEl.innerHTML = `<div class="alert-err">${esc(err.message)} Use "Open in New Tab" below.</div>`;
-      });
+    let ticks = 0;
+    pollTimer = setInterval(async () => {
+      ticks += 1;
+      if (closed || ticks > 45) {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        return;
+      }
+      try {
+        const verified = await verifyWhopSession(checkoutId, '', 1);
+        if (verified) await handleActivated();
+      } catch {}
+    }, 4000);
   }
 
   if (WHOP_ENABLED) {
@@ -487,10 +441,10 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           const createFn = httpsCallable(functions, 'createWhopCheckout');
           const res = await createFn({ tier, cycleKey });
           const data = res.data || {};
-          if (!data.checkoutId || !data.planId || !data.sessionId) {
-            throw new Error('Could not initialize Whop checkout.');
+          if (!data.checkoutId || !isSafeHttpsUrl(data.purchaseUrl)) {
+            throw new Error('Could not initialize Whop checkout URL.');
           }
-          openWhopEmbedModal(data);
+          openWhopCheckoutModal(data);
         } catch (err) {
           msgBox.innerHTML = '<div class="alert-err"></div>';
           msgBox.firstElementChild.textContent = (err && err.message ? err.message : 'Could not start online checkout.').replace(/Firebase:\s*/i, '');
