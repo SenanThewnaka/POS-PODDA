@@ -51,7 +51,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261224g';
+const V = '20261228a';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];
@@ -513,7 +513,7 @@ async function navigate(route, opts = {}) {
       <div class="app-card app-card--accent" style="padding:32px;text-align:center;max-width:520px;margin:24px auto;">
         <img src="assets/3d/shield-pay.png" alt="Subscription Expired" style="width:72px;height:72px;object-fit:contain;margin-bottom:10px;">
         <h2 style="font-family:var(--font-display);margin:0 0 8px;">Your Trial / Plan Has Expired</h2>
-        <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">Upgrade to POS Podda Plus or Pro via PayHere to continue ringing up sales and managing your shop.</p>
+        <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">Upgrade to POS Podda Plus or Pro via HNB Bank Transfer to continue ringing up sales and managing your shop.</p>
         <button type="button" id="exp-go-plans" class="btn btn-primary">View Plans &amp; Upgrade</button>
       </div>
     `;

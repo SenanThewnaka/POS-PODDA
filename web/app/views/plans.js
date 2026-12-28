@@ -1,6 +1,8 @@
 import { getFunctionsModule } from '../firebase.js';
 import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
 
+const PAYHERE_ENABLED = false;
+
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
   quarterly: { label: '3 Months', plus: 4200, pro: 7900, plusNote: 'Save Rs. 300', proNote: 'Save Rs. 800' },
@@ -54,11 +56,11 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
-              <span class="pill-badge pill-badge--ok" style="font-size:10px;">PAYHERE ONLINE</span>
-              <span class="pill-badge" style="font-size:10px;">HNB BANK TRANSFER</span>
+              <span class="pill-badge pill-badge--ok" style="font-size:10px;">HNB BANK TRANSFER</span>
+              <span class="pill-badge" style="font-size:10px;">PAYHERE · COMING SOON</span>
             </div>
             <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Upgrade or Renew Subscription (LKR)</h1>
-            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay online instantly via <strong>PayHere</strong> (Visa, Mastercard, Amex, LankaQR, FriMi, Genie) or via <strong>Bank Transfer</strong> (HNB Athurugiriya).</p>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay via <strong>HNB Bank Transfer</strong> (Athurugiriya) and send your receipt on WhatsApp for quick activation. Online checkout via <strong>PayHere</strong> is coming soon.</p>
           </div>
         </div>
       </div>
@@ -89,8 +91,10 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Customer Credit Book (Naya Potha)</li>
             <li><span class="check-circle">✓</span>Supplier GRN Management</li>
           </ul>
-          <button type="button" class="btn btn-primary js-payhere-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>
-          <button type="button" class="btn btn-ghost js-bank-btn" data-tier="plus" style="width:100%;">Pay via Bank Transfer (HNB)</button>
+          <button type="button" class="btn btn-primary js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
+          ${PAYHERE_ENABLED
+            ? '<button type="button" class="btn btn-ghost js-payhere-btn" data-tier="plus" style="width:100%;">Pay Online via PayHere</button>'
+            : '<button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:0.65;cursor:not-allowed;">Pay Online via PayHere (Coming Soon)</button>'}
         </article>
 
         <article class="app-card app-card--accent" style="padding:24px;display:flex;flex-direction:column;">
@@ -107,15 +111,17 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
             <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
           </ul>
-          <button type="button" class="btn btn-primary js-payhere-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>
-          <button type="button" class="btn btn-ghost js-bank-btn" data-tier="pro" style="width:100%;">Pay via Bank Transfer (HNB)</button>
+          <button type="button" class="btn btn-primary js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
+          ${PAYHERE_ENABLED
+            ? '<button type="button" class="btn btn-ghost js-payhere-btn" data-tier="pro" style="width:100%;">Pay Online via PayHere</button>'
+            : '<button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:0.65;cursor:not-allowed;">Pay Online via PayHere (Coming Soon)</button>'}
         </article>
       </div>
 
       <div class="app-card" style="margin-top:18px;padding:18px 20px;">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
           <div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">BANK TRANSFER DETAILS (ALTERNATIVE)</div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">BANK TRANSFER DETAILS</div>
             <div style="font-size:14px;font-weight:700;margin-top:4px;">${BANK_DETAILS.accountName} · ${BANK_DETAILS.bank}</div>
             <div style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:2px;">
               Acc No: <strong>${BANK_DETAILS.accountNo}</strong> · Branch: <strong>${BANK_DETAILS.branch}</strong> · WhatsApp: <strong>${BANK_DETAILS.whatsappDisplay}</strong>
@@ -126,7 +132,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
       </div>
 
       <div class="app-card" style="margin-top:14px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        Payments are processed securely via PayHere (Visa, Mastercard, Amex, LankaQR, FriMi, Genie) and governed by our
+        Payments are currently accepted via HNB Bank Transfer (PayHere online checkout coming soon) and governed by our
         <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Terms &amp; Conditions</a>,
         <a href="/refund" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Return &amp; Refund Policy</a>, and
         <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Privacy Policy</a>.
@@ -222,7 +228,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     });
   }
 
-  container.querySelectorAll('.js-payhere-btn').forEach((btn) => {
+  if (PAYHERE_ENABLED) container.querySelectorAll('.js-payhere-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       msgBox.innerHTML = '';
       const tier = btn.dataset.tier;
