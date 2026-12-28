@@ -2,7 +2,7 @@ const crypto = require("crypto");
 
 const WHOP_PLAN_IDS = Object.freeze({
   plus: Object.freeze({
-    monthly: "plan_hyOTAa5KO6cki",
+    monthly: "plan_TQgFbeLVxoZIr",
     quarterly: "plan_7VRQ7JpkNBJGy",
     semi_annual: "plan_PteK6tja4ITip",
     yearly: "plan_4kPKORS1rrMxM",
