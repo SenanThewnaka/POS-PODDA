@@ -30,6 +30,12 @@ test("isAdminAuth checks verified email against ADMIN_EMAILS allowlist", () => {
   );
 });
 
+test("isAdminAuth checks uid against ADMIN_UIDS allowlist", () => {
+  const uidList = " uid-one , uid-two ";
+  assert.equal(isAdminAuth({ uid: "uid-two", token: {} }, "", uidList), true);
+  assert.equal(isAdminAuth({ uid: "uid-three", token: {} }, "", uidList), false);
+});
+
 test("validateSubscriptionUpdate handles add_days, extend_current, exact, and clear modes", () => {
   const now = new Date("2026-12-01T00:00:00.000Z");
 

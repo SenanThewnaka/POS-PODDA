@@ -101,7 +101,7 @@ async function writeAuditLog({ admin, action, targetUid = null, targetEmail = nu
   }
 }
 
-exports.adminGetDashboard = onCall({ cors: true }, async (request) => {
+exports.adminGetDashboard = onCall({ cors: true, invoker: "public" }, async (request) => {
   const admin = requireAdmin(request);
   const now = new Date();
 
@@ -137,7 +137,7 @@ exports.adminGetDashboard = onCall({ cors: true }, async (request) => {
   };
 });
 
-exports.adminListUsers = onCall({ cors: true }, async (request) => {
+exports.adminListUsers = onCall({ cors: true, invoker: "public" }, async (request) => {
   requireAdmin(request);
   const data = request.data || {};
   const roleFilter = String(data.roleFilter || "owners").toLowerCase();
@@ -199,7 +199,7 @@ exports.adminListUsers = onCall({ cors: true }, async (request) => {
   };
 });
 
-exports.adminGetShopDetails = onCall({ cors: true }, async (request) => {
+exports.adminGetShopDetails = onCall({ cors: true, invoker: "public" }, async (request) => {
   requireAdmin(request);
   const uid = typeof request.data?.uid === "string" ? request.data.uid.trim() : "";
   if (!uid || uid.includes("/")) {
@@ -285,7 +285,7 @@ exports.adminGetShopDetails = onCall({ cors: true }, async (request) => {
   };
 });
 
-exports.adminUpdateSubscription = onCall({ cors: true }, async (request) => {
+exports.adminUpdateSubscription = onCall({ cors: true, invoker: "public" }, async (request) => {
   const admin = requireAdmin(request);
   const input = request.data || {};
   const uid = typeof input.uid === "string" ? input.uid.trim() : "";
@@ -347,7 +347,7 @@ exports.adminUpdateSubscription = onCall({ cors: true }, async (request) => {
   };
 });
 
-exports.adminToggleUserStatus = onCall({ cors: true }, async (request) => {
+exports.adminToggleUserStatus = onCall({ cors: true, invoker: "public" }, async (request) => {
   const admin = requireAdmin(request);
   const input = request.data || {};
   const uid = typeof input.uid === "string" ? input.uid.trim() : "";
@@ -390,7 +390,7 @@ exports.adminToggleUserStatus = onCall({ cors: true }, async (request) => {
   return { success: true, uid, isActive: nextActive };
 });
 
-exports.adminClearDeviceSession = onCall({ cors: true }, async (request) => {
+exports.adminClearDeviceSession = onCall({ cors: true, invoker: "public" }, async (request) => {
   const admin = requireAdmin(request);
   const input = request.data || {};
   const uid = typeof input.uid === "string" ? input.uid.trim() : "";
@@ -427,7 +427,7 @@ exports.adminClearDeviceSession = onCall({ cors: true }, async (request) => {
   return { success: true, uid };
 });
 
-exports.adminListPayments = onCall({ cors: true }, async (request) => {
+exports.adminListPayments = onCall({ cors: true, invoker: "public" }, async (request) => {
   requireAdmin(request);
   const data = request.data || {};
   const statusFilter = String(data.statusFilter || "all").toLowerCase();
@@ -449,7 +449,7 @@ exports.adminListPayments = onCall({ cors: true }, async (request) => {
   return { payments };
 });
 
-exports.adminListTrials = onCall({ cors: true }, async (request) => {
+exports.adminListTrials = onCall({ cors: true, invoker: "public" }, async (request) => {
   requireAdmin(request);
   const limit = Math.min(Math.max(Number(request.data?.limit) || 200, 1), 500);
   const snap = await db.collection("trial_history").limit(limit).get();
@@ -466,7 +466,7 @@ exports.adminListTrials = onCall({ cors: true }, async (request) => {
   return { trials };
 });
 
-exports.adminDeleteTrialRecord = onCall({ cors: true }, async (request) => {
+exports.adminDeleteTrialRecord = onCall({ cors: true, invoker: "public" }, async (request) => {
   const admin = requireAdmin(request);
   const input = request.data || {};
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
@@ -499,7 +499,7 @@ exports.adminDeleteTrialRecord = onCall({ cors: true }, async (request) => {
   return { success: true, email };
 });
 
-exports.adminListAuditLogs = onCall({ cors: true }, async (request) => {
+exports.adminListAuditLogs = onCall({ cors: true, invoker: "public" }, async (request) => {
   requireAdmin(request);
   const limit = Math.min(Math.max(Number(request.data?.limit) || 100, 1), 300);
   const snap = await db.collection("admin_audit_logs").orderBy("timestamp", "desc").limit(limit).get();

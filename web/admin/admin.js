@@ -164,6 +164,7 @@ function renderAccessDenied() {
         <p class="admin-auth-subtitle">
           Signed in as <strong>${escapeHtml(email)}</strong>, but this account does not have platform admin privileges.
         </p>
+        ${state.accessDeniedReason ? `<div style="color:var(--accent-red);font-size:12.5px;margin-bottom:12px;">${escapeHtml(state.accessDeniedReason)}</div>` : ''}
         <div class="admin-code-box">
           <div><strong>UID:</strong> ${escapeHtml(uid)}</div>
           <div style="margin-top:8px;"><strong>Grant access via CLI:</strong></div>

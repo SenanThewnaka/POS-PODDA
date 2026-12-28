@@ -46,12 +46,20 @@ function serializeTimestamp(val) {
  * Checks whether a Firebase Functions request.auth object belongs to a platform admin.
  * Grants access if:
  * 1. Custom claim `admin === true` or `superAdmin === true`, OR
- * 2. `email_verified === true` and lowercased email is in `envAdminEmails` comma-separated list.
+ * 2. `auth.uid` is in `envAdminUids` comma-separated list, OR
+ * 3. `email_verified === true` and lowercased email is in `envAdminEmails` comma-separated list.
  */
-function isAdminAuth(auth, envAdminEmails = process.env.ADMIN_EMAILS) {
+function isAdminAuth(auth, envAdminEmails = process.env.ADMIN_EMAILS, envAdminUids = process.env.ADMIN_UIDS) {
   if (!auth || !auth.uid) return false;
   const token = auth.token || {};
   if (token.admin === true || token.superAdmin === true) {
+    return true;
+  }
+  const uidAllowlist = String(envAdminUids || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (uidAllowlist.includes(String(auth.uid).trim())) {
     return true;
   }
   if (token.email_verified === true && typeof token.email === "string" && token.email.trim()) {
