@@ -5,6 +5,9 @@ const { getApps, initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const payhereMerchantSecret = defineSecret("PAYHERE_MERCHANT_SECRET");
+const whopApiKey = defineSecret("WHOP_API_KEY");
+const whopWebhookSecret = defineSecret("WHOP_WEBHOOK_SECRET");
+const { getWhopPlanId, verifyWhopWebhookSignature, isWhopPaymentPaid } = require("./whop_helpers");
 
 if (!getApps().length) initializeApp();
 const db = getFirestore();
@@ -497,8 +500,270 @@ exports.verifyPaymentSession = onCall({ cors: true }, async (request) => {
   };
 });
 
+function getWhopApiKey() {
+  return (whopApiKey.value() || process.env.WHOP_API_KEY || "").trim();
+}
+
+function getWhopWebhookSecret() {
+  return (whopWebhookSecret.value() || process.env.WHOP_WEBHOOK_SECRET || "").trim();
+}
+
+async function activateSubscriptionCheckout({ checkoutRef, paymentId, provider = "whop" }) {
+  return db.runTransaction(async (transaction) => {
+    const freshCheckout = await transaction.get(checkoutRef);
+    if (!freshCheckout.exists) return null;
+
+    const freshData = freshCheckout.data();
+    if (freshData.status === "completed" || freshData.activatedAt) {
+      return { alreadyActivated: true, tier: freshData.tier, cycleKey: freshData.cycleKey, userId: freshData.userId };
+    }
+
+    const uid = freshData.userId;
+    const tier = (freshData.tier || "plus").toLowerCase();
+    const cycleKey = (freshData.cycleKey || "monthly").toLowerCase();
+    const durationDays = Number(freshData.durationDays) || 30;
+    const userRef = db.collection("users").doc(uid);
+
+    const freshUser = await transaction.get(userRef);
+    const newExpiry = expiryFromUserData(freshUser.exists ? freshUser.data() : {}, durationDays);
+
+    transaction.update(checkoutRef, {
+      provider,
+      paymentId: paymentId || freshData.paymentId || null,
+      status: "completed",
+      paymentStatus: "succeeded",
+      activatedAt: FieldValue.serverTimestamp(),
+    });
+
+    transaction.update(userRef, {
+      plan: tier,
+      currentPlan: tier,
+      subscriptionStatus: "active",
+      billingCycle: cycleKey,
+      expiryDate: Timestamp.fromDate(newExpiry),
+    });
+
+    return { alreadyActivated: false, tier, cycleKey, userId: uid, expiryDate: newExpiry.toISOString() };
+  });
+}
+
 // Export Admin Panel Cloud Functions
 Object.assign(exports, require("./admin_functions"));
+
+/**
+ * Callable Function: createWhopCheckout
+ * Creates a Whop checkout configuration (ch_...) on the server with trusted metadata
+ * so embedded checkout cannot be spoofed for another user or plan.
+ */
+exports.createWhopCheckout = onCall(
+  { cors: true, secrets: [whopApiKey] },
+  async (request) => {
+    if (!request.auth || !request.auth.uid) {
+      throw new HttpsError("unauthenticated", "You must be logged in to initiate a subscription payment.");
+    }
+
+    const { tier, cycleKey } = request.data || {};
+    if (typeof tier !== "string" || typeof cycleKey !== "string") {
+      throw new HttpsError("invalid-argument", "Missing or invalid 'tier' and 'cycleKey'.");
+    }
+    const cleanTier = tier.trim().toLowerCase();
+    const cleanCycle = cycleKey.trim().toLowerCase();
+    const planOption = SUBSCRIPTION_CATALOG[cleanTier]?.options[cleanCycle];
+    const whopPlanId = getWhopPlanId(cleanTier, cleanCycle);
+    if (!planOption || !whopPlanId) {
+      throw new HttpsError("invalid-argument", "Selected plan or billing cycle is invalid.");
+    }
+
+    const apiKey = getWhopApiKey();
+    if (!apiKey) {
+      throw new HttpsError("failed-precondition", "Whop payment service is not configured.");
+    }
+
+    const uid = request.auth.uid;
+    const checkoutId = `whop_${crypto.randomBytes(10).toString("hex")}`;
+    const checkoutRef = db.collection("subscription_checkouts").doc(checkoutId);
+    const redirectUrl = `${getAppBaseUrl()}/app.html?whop_checkout=${encodeURIComponent(checkoutId)}#plans`;
+
+    await checkoutRef.set({
+      checkoutId,
+      provider: "whop",
+      whopPlanId,
+      userId: uid,
+      tier: cleanTier,
+      cycleKey: cleanCycle,
+      durationDays: planOption.durationDays,
+      amountCents: planOption.amountCents,
+      currency: "LKR",
+      status: "pending",
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    const resp = await fetch("https://api.whop.com/api/v1/checkout_configurations", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        variant_id: whopPlanId,
+        metadata: {
+          checkoutId,
+          userId: uid,
+          tier: cleanTier,
+          cycleKey: cleanCycle,
+        },
+        redirect_url: redirectUrl,
+      }),
+    });
+
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data || !data.id) {
+      console.error("Whop checkout_configurations failed:", resp.status, data);
+      await checkoutRef.update({ status: "error" }).catch(() => {});
+      throw new HttpsError("internal", "Could not initialize Whop checkout. Please try again.");
+    }
+
+    await checkoutRef.update({
+      whopSessionId: data.id,
+      purchaseUrl: data.purchase_url || null,
+    });
+
+    return {
+      checkoutId,
+      planId: whopPlanId,
+      sessionId: data.id,
+      purchaseUrl: data.purchase_url || null,
+      tier: cleanTier,
+      cycleKey: cleanCycle,
+      priceLkr: planOption.priceLkr,
+    };
+  }
+);
+
+/**
+ * Callable Function: verifyWhopCheckout
+ * Verifies a completed Whop checkout immediately via Whop Payments API (or webhook status)
+ * and activates the user's subscription inside a Firestore transaction.
+ */
+exports.verifyWhopCheckout = onCall(
+  { cors: true, secrets: [whopApiKey] },
+  async (request) => {
+    if (!request.auth || !request.auth.uid) {
+      throw new HttpsError("unauthenticated", "You must be logged in to verify subscription payment.");
+    }
+
+    const { checkoutId, receiptId } = request.data || {};
+    const cleanCheckoutId = typeof checkoutId === "string" ? checkoutId.trim() : "";
+    const cleanReceiptId = typeof receiptId === "string" ? receiptId.trim() : "";
+    if (!cleanCheckoutId) {
+      throw new HttpsError("invalid-argument", "Missing 'checkoutId'.");
+    }
+
+    const callerUid = request.auth.uid;
+    const checkoutRef = db.collection("subscription_checkouts").doc(cleanCheckoutId);
+    const checkoutDoc = await checkoutRef.get();
+    if (!checkoutDoc.exists) {
+      throw new HttpsError("not-found", "Checkout session not found.");
+    }
+
+    const cData = checkoutDoc.data();
+    if (!cData.userId || cData.userId !== callerUid) {
+      throw new HttpsError("permission-denied", "Unauthorized: checkout session does not belong to this user.");
+    }
+
+    if (cData.status === "completed" || cData.activatedAt) {
+      return {
+        verified: true,
+        status: "completed",
+        tier: cData.tier,
+        cycleKey: cData.cycleKey,
+        alreadyActivated: true,
+      };
+    }
+
+    const apiKey = getWhopApiKey();
+    if (!apiKey || !cleanReceiptId) {
+      return { verified: false, status: cData.status || "pending" };
+    }
+
+    const payResp = await fetch(`https://api.whop.com/api/v1/payments/${encodeURIComponent(cleanReceiptId)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!payResp.ok) {
+      return { verified: false, status: cData.status || "pending" };
+    }
+
+    const payment = await payResp.json().catch(() => null);
+    if (!isWhopPaymentPaid(payment)) {
+      return { verified: false, status: payment?.status || "pending" };
+    }
+
+    const meta = payment.metadata || {};
+    const matchesCheckout =
+      meta.checkoutId === cleanCheckoutId ||
+      (cData.whopSessionId &&
+        (payment.checkout_configuration_id === cData.whopSessionId || payment.checkout_configuration?.id === cData.whopSessionId) &&
+        (!meta.userId || meta.userId === callerUid));
+
+    if (!matchesCheckout) {
+      throw new HttpsError("permission-denied", "Payment does not match this checkout session.");
+    }
+
+    const result = await activateSubscriptionCheckout({
+      checkoutRef,
+      paymentId: payment.id || cleanReceiptId,
+      provider: "whop",
+    });
+
+    return {
+      verified: true,
+      status: "completed",
+      tier: result?.tier || cData.tier,
+      cycleKey: result?.cycleKey || cData.cycleKey,
+    };
+  }
+);
+
+/**
+ * HTTPS Webhook: whopWebhook
+ * Receives signed Standard Webhooks events from Whop and activates subscriptions reliably.
+ */
+exports.whopWebhook = onRequest(
+  { cors: false, secrets: [whopWebhookSecret] },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      return res.status(405).send("Method Not Allowed");
+    }
+
+    const secret = getWhopWebhookSecret();
+    if (!verifyWhopWebhookSignature({ rawBody: req.rawBody, headers: req.headers, secret })) {
+      console.warn("Whop webhook: invalid signature");
+      return res.status(400).json({ error: "Invalid webhook signature" });
+    }
+
+    try {
+      const event = req.body && typeof req.body === "object" ? req.body : JSON.parse(req.rawBody.toString("utf8"));
+      const eventType = String(event.type || event.action || "").toLowerCase();
+      const data = event.data || {};
+      const meta = data.metadata || data.payment?.metadata || {};
+      const checkoutId = typeof meta.checkoutId === "string" ? meta.checkoutId.trim() : "";
+
+      if ((eventType === "payment.succeeded" || eventType === "membership.activated") && checkoutId) {
+        const checkoutRef = db.collection("subscription_checkouts").doc(checkoutId);
+        await activateSubscriptionCheckout({
+          checkoutRef,
+          paymentId: data.id || data.payment?.id || null,
+          provider: "whop",
+        });
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (err) {
+      console.error("Whop webhook processing error:", err.message);
+      return res.status(500).json({ error: "Webhook processing failed" });
+    }
+  }
+);
 
 // Export pure helpers for unit testing
 exports._payhereHelpers = {

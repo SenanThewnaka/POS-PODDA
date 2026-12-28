@@ -2,6 +2,24 @@ import { getFunctionsModule } from '../firebase.js';
 import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
 
 const PAYHERE_ENABLED = false;
+const WHOP_ENABLED = true;
+
+function loadWhopEmbedScript() {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src*="js.whop.com/static/checkout/index.js"]');
+    if (existing) {
+      resolve();
+      return;
+    }
+    const loader = document.createElement('script');
+    loader.src = 'https://js.whop.com/static/checkout/loader.js';
+    loader.async = true;
+    loader.defer = true;
+    loader.onload = () => resolve();
+    loader.onerror = () => reject(new Error('Could not load Whop checkout script.'));
+    document.head.appendChild(loader);
+  });
+}
 
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
@@ -56,11 +74,11 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
-              <span class="pill-badge pill-badge--ok" style="font-size:10px;">HNB BANK TRANSFER</span>
-              <span class="pill-badge" style="font-size:10px;">PAYHERE · COMING SOON</span>
+              <span class="pill-badge pill-badge--ok" style="font-size:10px;">INSTANT CARD CHECKOUT (WHOP)</span>
+              <span class="pill-badge" style="font-size:10px;">HNB BANK TRANSFER</span>
             </div>
             <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Upgrade or Renew Subscription (LKR)</h1>
-            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay via <strong>HNB Bank Transfer</strong> (Athurugiriya) and send your receipt on WhatsApp for quick activation. Online checkout via <strong>PayHere</strong> is coming soon.</p>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);">Pay online instantly in-app by <strong>Card / Apple Pay / Google Pay (Whop)</strong> or via <strong>HNB Bank Transfer</strong>.</p>
           </div>
         </div>
       </div>
@@ -91,10 +109,13 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Customer Credit Book (Naya Potha)</li>
             <li><span class="check-circle">✓</span>Supplier GRN Management</li>
           </ul>
-          <button type="button" class="btn btn-primary js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
+          ${WHOP_ENABLED
+            ? '<button type="button" class="btn btn-primary js-whop-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay Online (Card / Apple Pay)</button>'
+            : ''}
+          <button type="button" class="btn ${WHOP_ENABLED ? 'btn-ghost' : 'btn-primary'} js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
           ${PAYHERE_ENABLED
             ? '<button type="button" class="btn btn-ghost js-payhere-btn" data-tier="plus" style="width:100%;">Pay Online via PayHere</button>'
-            : '<button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:0.65;cursor:not-allowed;">Pay Online via PayHere (Coming Soon)</button>'}
+            : ''}
         </article>
 
         <article class="app-card app-card--accent" style="padding:24px;display:flex;flex-direction:column;">
@@ -111,10 +132,13 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
             <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
           </ul>
-          <button type="button" class="btn btn-primary js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
+          ${WHOP_ENABLED
+            ? '<button type="button" class="btn btn-primary js-whop-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online (Card / Apple Pay)</button>'
+            : ''}
+          <button type="button" class="btn ${WHOP_ENABLED ? 'btn-ghost' : 'btn-primary'} js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
           ${PAYHERE_ENABLED
             ? '<button type="button" class="btn btn-ghost js-payhere-btn" data-tier="pro" style="width:100%;">Pay Online via PayHere</button>'
-            : '<button type="button" class="btn btn-ghost" disabled style="width:100%;opacity:0.65;cursor:not-allowed;">Pay Online via PayHere (Coming Soon)</button>'}
+            : ''}
         </article>
       </div>
 
@@ -132,7 +156,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
       </div>
 
       <div class="app-card" style="margin-top:14px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        Payments are currently accepted via HNB Bank Transfer (PayHere online checkout coming soon) and governed by our
+        Payments are processed securely via Whop (Visa, Mastercard, Apple Pay, Google Pay) or HNB Bank Transfer and governed by our
         <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Terms &amp; Conditions</a>,
         <a href="/refund" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Return &amp; Refund Policy</a>, and
         <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Privacy Policy</a>.
@@ -331,8 +355,170 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     btn.addEventListener('click', () => openBankModal(btn.dataset.tier));
   });
 
-  // Handle return_url / cancel_url redirects from PayHere
+  async function verifyWhopSession(checkoutId, receiptId = '', attempts = 4) {
+    const { functions, httpsCallable } = await getFunctionsModule();
+    const verifyFn = httpsCallable(functions, 'verifyWhopCheckout');
+    for (let i = 0; i < attempts; i++) {
+      const res = await verifyFn({ checkoutId, receiptId });
+      if (res.data && res.data.verified) return res.data;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 2000));
+    }
+    return null;
+  }
+
+  function openWhopEmbedModal({ checkoutId, planId, sessionId, purchaseUrl, tier, cycleKey: ck, priceLkr }) {
+    const planLabel = tier === 'pro' ? 'POS Podda Pro' : 'POS Podda Plus (+)';
+    const cycleLabel = (CYCLES[ck] && CYCLES[ck].label) || ck;
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    const safeEmail = String(profile.email || '').endsWith('.sme') ? '' : String(profile.email || '');
+    const safeName = String(profile.name || profile.shopName || '');
+
+    const cleanup = () => {
+      try { delete window.posPoddaWhopComplete; } catch { window.posPoddaWhopComplete = undefined; }
+      modalHost.innerHTML = '';
+    };
+
+    window.posPoddaWhopComplete = async (_completedPlanId, receiptId) => {
+      const statusEl = modalHost.querySelector('#whop-modal-status');
+      if (statusEl) {
+        statusEl.innerHTML = '<div class="alert-ok">Payment received! Activating your plan...</div>';
+      }
+      try {
+        const verified = await verifyWhopSession(checkoutId, receiptId || '', 5);
+        if (verified) {
+          if (window.showAppToast) window.showAppToast(`${planLabel} activated!`);
+          msgBox.innerHTML = `<div class="alert-ok">${esc(planLabel)} is now active!</div>`;
+          cleanup();
+          if (onRefreshProfile) await onRefreshProfile();
+        } else if (statusEl) {
+          statusEl.innerHTML = '<div class="alert-ok">Payment submitted! Confirmation is syncing—click "Check Activation" below in a few seconds.</div>';
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.innerHTML = `<div class="alert-err">${esc((err?.message || 'Verification pending.').replace(/Firebase:\s*/i, ''))}</div>`;
+        }
+      }
+    };
+
+    modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="app-card app-card--accent modal-card view-enter" style="max-width:540px;max-height:92vh;overflow-y:auto;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+            <div>
+              <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Complete Payment</h2>
+              <div style="font-size:12.5px;color:var(--text-muted);">${esc(planLabel)} · ${esc(cycleLabel)} · <strong style="color:var(--brand-cerulean);">LKR ${Number(priceLkr || 0).toLocaleString('en-US')}</strong></div>
+            </div>
+            <button type="button" id="whop-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
+          </div>
+          <div id="whop-modal-status" style="margin-bottom:10px;"></div>
+          <div
+            id="whop-embed-slot"
+            data-whop-checkout-plan-id="${esc(planId)}"
+            data-whop-checkout-session="${esc(sessionId)}"
+            data-whop-checkout-theme="${theme}"
+            ${safeEmail ? `data-whop-checkout-prefill-email="${esc(safeEmail)}"` : ''}
+            ${safeName ? `data-whop-checkout-prefill-name="${esc(safeName)}"` : ''}
+            data-whop-checkout-skip-redirect="true"
+            data-whop-checkout-on-complete="posPoddaWhopComplete"
+            style="min-height:360px;">
+            <div class="app-card" style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px;">Loading secure checkout...</div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+            <button type="button" id="whop-check-btn" class="btn btn-soft" style="flex:1;font-size:12.5px;">I Paid · Check Activation</button>
+            ${isSafeHttpsUrl(purchaseUrl) ? `<a href="${esc(purchaseUrl)}" target="_blank" rel="noopener" class="btn btn-ghost" style="flex:1;text-align:center;font-size:12.5px;">Open in New Tab</a>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    modalHost.querySelector('#whop-close').addEventListener('click', cleanup);
+    modalHost.querySelector('#whop-check-btn').addEventListener('click', async () => {
+      const checkBtn = modalHost.querySelector('#whop-check-btn');
+      const statusEl = modalHost.querySelector('#whop-modal-status');
+      checkBtn.disabled = true;
+      checkBtn.textContent = 'Checking...';
+      try {
+        const verified = await verifyWhopSession(checkoutId, '', 2);
+        if (verified) {
+          if (window.showAppToast) window.showAppToast(`${planLabel} activated!`);
+          msgBox.innerHTML = `<div class="alert-ok">${esc(planLabel)} is now active!</div>`;
+          cleanup();
+          if (onRefreshProfile) await onRefreshProfile();
+        } else if (statusEl) {
+          statusEl.innerHTML = '<div class="alert-err">Payment not confirmed yet. Complete checkout above or wait a moment and try again.</div>';
+        }
+      } catch (err) {
+        if (statusEl) statusEl.innerHTML = `<div class="alert-err">${esc((err?.message || 'Check failed.').replace(/Firebase:\s*/i, ''))}</div>`;
+      } finally {
+        checkBtn.disabled = false;
+        checkBtn.textContent = 'I Paid · Check Activation';
+      }
+    });
+
+    loadWhopEmbedScript()
+      .then(() => {
+        // Ensure Whop mounts the newly inserted node even if index.js was already loaded earlier
+        setTimeout(() => {
+          const slot = modalHost.querySelector('#whop-embed-slot');
+          if (slot && !slot.querySelector('iframe')) {
+            const s = document.createElement('script');
+            s.src = `https://js.whop.com/static/checkout/index.js?t=${Date.now()}`;
+            s.async = true;
+            document.head.appendChild(s);
+          }
+        }, 350);
+      })
+      .catch((err) => {
+        const statusEl = modalHost.querySelector('#whop-modal-status');
+        if (statusEl) statusEl.innerHTML = `<div class="alert-err">${esc(err.message)} Use "Open in New Tab" below.</div>`;
+      });
+  }
+
+  if (WHOP_ENABLED) {
+    container.querySelectorAll('.js-whop-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        msgBox.innerHTML = '';
+        const tier = btn.dataset.tier;
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Opening Checkout...';
+        try {
+          const { functions, httpsCallable } = await getFunctionsModule();
+          const createFn = httpsCallable(functions, 'createWhopCheckout');
+          const res = await createFn({ tier, cycleKey });
+          const data = res.data || {};
+          if (!data.checkoutId || !data.planId || !data.sessionId) {
+            throw new Error('Could not initialize Whop checkout.');
+          }
+          openWhopEmbedModal(data);
+        } catch (err) {
+          msgBox.innerHTML = '<div class="alert-err"></div>';
+          msgBox.firstElementChild.textContent = (err && err.message ? err.message : 'Could not start online checkout.').replace(/Firebase:\s*/i, '');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    });
+  }
+
+  // Handle return_url / cancel_url redirects from Whop or PayHere
   const qs = new URLSearchParams(window.location.search || '');
+  const whopCheckoutId = qs.get('whop_checkout');
+  if (whopCheckoutId) {
+    msgBox.innerHTML = '<div class="alert-ok">Verifying your payment...</div>';
+    verifyWhopSession(whopCheckoutId, '', 4).then(async (verified) => {
+      if (verified) {
+        msgBox.innerHTML = '<div class="alert-ok">Payment verified! Your subscription is now active.</div>';
+        if (onRefreshProfile) await onRefreshProfile();
+      } else {
+        msgBox.innerHTML = '<div class="alert-err">Payment confirmation is still processing. Please refresh in a few seconds.</div>';
+      }
+      window.history.replaceState(null, '', window.location.pathname + '#plans');
+    }).catch(() => {
+      window.history.replaceState(null, '', window.location.pathname + '#plans');
+    });
+  }
   const payStatus = qs.get('payment');
   const orderId = qs.get('orderId');
   if (payStatus === 'success' && orderId) {
