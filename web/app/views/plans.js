@@ -5,7 +5,7 @@ const PAYHERE_ENABLED = true;
 const WHOP_ENABLED = false;
 
 const CYCLES = {
-  monthly: { label: '1 Month', plus: 100, pro: 2900, plusNote: 'Temporary test price (normally LKR 1,500)', proNote: 'Standard monthly billing' },
+  monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
   quarterly: { label: '3 Months', plus: 4200, pro: 7900, plusNote: 'Save Rs. 300', proNote: 'Save Rs. 800' },
   semi_annual: { label: '6 Months', plus: 7900, pro: 14900, plusNote: 'Save Rs. 1,100', proNote: 'Save Rs. 2,500' },
   yearly: { label: '1 Year', plus: 14900, pro: 27900, plusNote: 'Best Value · Save Rs. 3,100', proNote: 'Best Value · Save Rs. 6,900' }
