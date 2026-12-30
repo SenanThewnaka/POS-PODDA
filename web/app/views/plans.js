@@ -2,7 +2,7 @@ import { getFunctionsModule } from '../firebase.js';
 import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
 import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
 
-const PAYHERE_ENABLED = false;
+const PAYHERE_ENABLED = true;
 const WHOP_ENABLED = true;
 
 const CYCLES = {
@@ -66,15 +66,14 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
-              ${profile.cancelAtPeriodEnd ? '<span class="pill-badge" style="font-size:10px;">AUTO-RENEWAL OFF</span>' : ''}
-              <span class="pill-badge pill-badge--ok" style="font-size:10px;">INSTANT CARD CHECKOUT (WHOP)</span>
+              <span class="pill-badge pill-badge--ok" style="font-size:10px;">PAYHERE LIVE (LKR)</span>
               <span class="pill-badge" style="font-size:10px;">HNB BANK TRANSFER</span>
             </div>
             <h1 style="font-family:var(--font-display);font-size:22px;margin:4px 0 4px;">Upgrade or Renew Subscription (LKR)</h1>
             <p style="margin:0;font-size:13px;color:var(--text-muted);">
               ${profile.cancelAtPeriodEnd && expStr
                 ? `Auto-renewal is cancelled. Full access continues until <strong>${esc(expStr)}</strong>.`
-                : 'Pay online instantly in-app by <strong>Card / Apple Pay / Google Pay (Whop)</strong> or via <strong>HNB Bank Transfer</strong>.'}
+                : 'Pay online instantly via <strong>PayHere</strong> (Visa, Mastercard, Amex, LankaQR, FriMi, Genie) or via <strong>HNB Bank Transfer</strong>.'}
             </p>
           </div>
         </div>
@@ -112,12 +111,12 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Customer Credit Book (Naya Potha)</li>
             <li><span class="check-circle">✓</span>Supplier GRN Management</li>
           </ul>
-          ${WHOP_ENABLED
-            ? '<button type="button" class="btn btn-primary js-whop-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay Online (Card / Apple Pay)</button>'
-            : ''}
-          <button type="button" class="btn ${WHOP_ENABLED ? 'btn-ghost' : 'btn-primary'} js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
           ${PAYHERE_ENABLED
-            ? '<button type="button" class="btn btn-ghost js-payhere-btn" data-tier="plus" style="width:100%;">Pay Online via PayHere</button>'
+            ? '<button type="button" class="btn btn-primary js-payhere-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>'
+            : ''}
+          <button type="button" class="btn btn-ghost js-bank-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
+          ${WHOP_ENABLED
+            ? '<button type="button" class="btn btn-ghost js-whop-btn" data-tier="plus" style="width:100%;font-size:12px;">International Card / Apple Pay (Whop)</button>'
             : ''}
         </article>
 
@@ -135,12 +134,12 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
             <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
           </ul>
-          ${WHOP_ENABLED
-            ? '<button type="button" class="btn btn-primary js-whop-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online (Card / Apple Pay)</button>'
-            : ''}
-          <button type="button" class="btn ${WHOP_ENABLED ? 'btn-ghost' : 'btn-primary'} js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
           ${PAYHERE_ENABLED
-            ? '<button type="button" class="btn btn-ghost js-payhere-btn" data-tier="pro" style="width:100%;">Pay Online via PayHere</button>'
+            ? '<button type="button" class="btn btn-primary js-payhere-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>'
+            : ''}
+          <button type="button" class="btn btn-ghost js-bank-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay via Bank Transfer (HNB)</button>
+          ${WHOP_ENABLED
+            ? '<button type="button" class="btn btn-ghost js-whop-btn" data-tier="pro" style="width:100%;font-size:12px;">International Card / Apple Pay (Whop)</button>'
             : ''}
         </article>
       </div>
@@ -159,7 +158,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
       </div>
 
       <div class="app-card" style="margin-top:14px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        Payments are processed securely via Whop (Visa, Mastercard, Apple Pay, Google Pay) or HNB Bank Transfer and governed by our
+        Payments are processed securely via PayHere (Visa, Mastercard, Amex, LankaQR, FriMi, Genie), Whop, or HNB Bank Transfer and governed by our
         <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Terms &amp; Conditions</a>,
         <a href="/refund" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Return &amp; Refund Policy</a>, and
         <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Privacy Policy</a>.
@@ -180,6 +179,26 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     container.querySelector('#inapp-pro-per').textContent = `/ ${c.label.toLowerCase()}`;
     container.querySelector('#inapp-pro-note').textContent = c.proNote;
 
+    container.querySelectorAll('.js-payhere-btn').forEach((btn) => {
+      const tier = btn.dataset.tier;
+      if (isActivePaid && activePlan === 'pro' && tier === 'plus') {
+        btn.disabled = true;
+        btn.textContent = 'Cancel Pro First to Downgrade';
+        btn.style.opacity = '0.65';
+        btn.style.cursor = 'not-allowed';
+      } else if (isActivePaid && activePlan === 'plus' && tier === 'pro') {
+        btn.disabled = false;
+        btn.textContent = 'Upgrade to Pro via PayHere';
+        btn.style.opacity = '';
+        btn.style.cursor = '';
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Pay Online via PayHere';
+        btn.style.opacity = '';
+        btn.style.cursor = '';
+      }
+    });
+
     container.querySelectorAll('.js-whop-btn').forEach((btn) => {
       const tier = btn.dataset.tier;
       if (isActivePaid && !profile.cancelAtPeriodEnd && activePlan === tier && activeCycle === cycleKey) {
@@ -194,17 +213,17 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
         btn.style.cursor = 'not-allowed';
       } else if (isActivePaid && activePlan === 'plus' && tier === 'pro') {
         btn.disabled = false;
-        btn.textContent = 'Upgrade to Pro';
+        btn.textContent = 'Upgrade to Pro (Whop)';
         btn.style.opacity = '';
         btn.style.cursor = '';
       } else if (isActivePaid && activePlan === tier && activeCycle !== cycleKey) {
         btn.disabled = false;
-        btn.textContent = `Switch to ${c.label}`;
+        btn.textContent = `Switch to ${c.label} (Whop)`;
         btn.style.opacity = '';
         btn.style.cursor = '';
       } else {
         btn.disabled = false;
-        btn.textContent = 'Pay Online (Card / Apple Pay)';
+        btn.textContent = 'International Card / Apple Pay (Whop)';
         btn.style.opacity = '';
         btn.style.cursor = '';
       }
