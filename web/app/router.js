@@ -51,7 +51,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261230c';
+const V = '20261230d';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];
@@ -140,15 +140,26 @@ function isProPlan(profile) {
 }
 
 function getOrCreateSessionId() {
+  const KEY = 'pospodda_device_session_id';
+  const gen = () => 'web_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
   try {
-    let sid = sessionStorage.getItem('pospodda_session_id');
+    let sid = localStorage.getItem(KEY);
     if (!sid) {
-      sid = 'web_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-      sessionStorage.setItem('pospodda_session_id', sid);
+      sid = gen();
+      localStorage.setItem(KEY, sid);
     }
     return sid;
   } catch {
-    return 'web_' + Date.now().toString(36);
+    try {
+      let sid = sessionStorage.getItem('pospodda_session_id');
+      if (!sid) {
+        sid = gen();
+        sessionStorage.setItem('pospodda_session_id', sid);
+      }
+      return sid;
+    } catch {
+      return 'web_' + Date.now().toString(36);
+    }
   }
 }
 
@@ -169,29 +180,45 @@ async function startPlusSessionLock(profile) {
       activeDeviceName: devName,
       lastSessionClaimedAt: Timestamp.now()
     });
-  } catch {}
+  } catch (err) {
+    console.warn('[session-lock] initial claim failed:', err);
+  }
 
   sessionUnsub = onSnapshot(userRef, (snap) => {
     if (!snap.exists()) return;
     const d = snap.data();
-    if (d.activeSessionId && d.activeSessionId !== mySid) {
-      const host = document.getElementById('more-drawer-host');
-      if (!host) return;
-      const otherDev = esc(d.activeDeviceName || 'another device');
-      host.innerHTML = `
-        <div class="modal-backdrop">
-          <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
-            <img src="assets/3d/shield-pay.png" alt="Session Lock" style="width:64px;height:64px;object-fit:contain;margin-bottom:8px;">
-            <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 8px;">Active on Another Device</h2>
-            <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">
-              POS Podda Plus allows 1 active counter at a time. This shop was just opened on <strong>${otherDev}</strong>.
-            </p>
-            <button type="button" id="sl-takeover" class="btn btn-primary" style="width:100%;margin-bottom:8px;">Take Over Counter Here</button>
-            <button type="button" id="sl-signout" class="btn btn-ghost" style="width:100%;">Sign Out</button>
-          </div>
+    const host = document.getElementById('more-drawer-host');
+    if (!host) return;
+
+    if (!d.activeSessionId || d.activeSessionId === mySid) {
+      if (host.querySelector('#sl-takeover')) host.innerHTML = '';
+      return;
+    }
+
+    ['pos-tour-click-shield', 'pos-tour-spot', 'pos-tour-tip'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+
+    const otherDev = esc(d.activeDeviceName || 'another device');
+    host.innerHTML = `
+      <div class="modal-backdrop" style="z-index:10050;">
+        <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;">
+          <img src="assets/3d/shield-pay.png" alt="Session Lock" style="width:64px;height:64px;object-fit:contain;margin-bottom:8px;">
+          <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 8px;">Active on Another Device</h2>
+          <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">
+            POS Podda Plus allows 1 active counter at a time. This shop was just opened on <strong>${otherDev}</strong>.
+          </p>
+          <button type="button" id="sl-takeover" class="btn btn-primary" style="width:100%;margin-bottom:8px;">Take Over Counter Here</button>
+          <button type="button" id="sl-signout" class="btn btn-ghost" style="width:100%;">Sign Out</button>
         </div>
-      `;
-      host.querySelector('#sl-takeover').addEventListener('click', async () => {
+      </div>
+    `;
+    const takeBtn = host.querySelector('#sl-takeover');
+    takeBtn.addEventListener('click', async () => {
+      takeBtn.disabled = true;
+      takeBtn.textContent = 'Taking over...';
+      try {
         await updateDoc(userRef, {
           activeSessionId: mySid,
           activeDeviceName: devName,
@@ -199,9 +226,16 @@ async function startPlusSessionLock(profile) {
         });
         host.innerHTML = '';
         if (window.showAppToast) window.showAppToast('Counter session claimed on this device.');
-      });
-      host.querySelector('#sl-signout').addEventListener('click', () => signOut(auth));
-    }
+      } catch (err) {
+        console.error('[session-lock] takeover failed:', err);
+        takeBtn.disabled = false;
+        takeBtn.textContent = 'Take Over Counter Here';
+        if (window.showAppToast) {
+          window.showAppToast('Could not claim counter session: ' + (err?.message || 'Permission denied'), true);
+        }
+      }
+    });
+    host.querySelector('#sl-signout').addEventListener('click', () => signOut(auth));
   });
 }
 

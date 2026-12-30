@@ -1,6 +1,6 @@
 import { getFirestoreModule } from '../firebase.js';
 import { isServiceItem } from '../service_utils.js';
-import { shouldAutoStartTour, openWelcomeTour } from '../tour.js?v=20261224c';
+import { shouldAutoStartTour, openWelcomeTour } from '../tour.js?v=20261230d';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -107,12 +107,14 @@ export async function renderOverview(container, { profile, navigate }) {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
 
+    let permError = null;
+    const catchPerm = (e) => { if (!permError) permError = e; return { docs: [] }; };
     const [salesSnap, custSnap, prodSnap, shiftSnap, anyShiftSnap] = await Promise.all([
-      getDocs(query(collection(db, 'shops', shopId, 'sales'), orderBy('createdAt', 'desc'), limit(40))).catch(() => ({ docs: [] })),
-      getDocs(collection(db, 'users', shopId, 'customers')).catch(() => ({ docs: [] })),
-      getDocs(query(collection(db, 'users', shopId, 'products'), where('isActive', '==', true))).catch(() => ({ docs: [] })),
-      getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1))).catch(() => ({ docs: [] })),
-      getDocs(query(collection(db, 'shops', shopId, 'shifts'), limit(1))).catch(() => ({ docs: [] }))
+      getDocs(query(collection(db, 'shops', shopId, 'sales'), orderBy('createdAt', 'desc'), limit(40))).catch(catchPerm),
+      getDocs(collection(db, 'users', shopId, 'customers')).catch(catchPerm),
+      getDocs(query(collection(db, 'users', shopId, 'products'), where('isActive', '==', true))).catch(catchPerm),
+      getDocs(query(collection(db, 'shops', shopId, 'shifts'), where('isOpen', '==', true), limit(1))).catch(catchPerm),
+      getDocs(query(collection(db, 'shops', shopId, 'shifts'), limit(1))).catch(catchPerm)
     ]);
 
     let todaySales = 0;
@@ -192,7 +194,14 @@ export async function renderOverview(container, { profile, navigate }) {
     ];
     const doneCount = steps.filter((s) => s.done).length;
     const ckEl = container.querySelector('#ov-checklist');
-    if (ckEl && doneCount < steps.length && !localStorage.getItem(DISMISS_KEY)) {
+    if (permError && ckEl) {
+      ckEl.innerHTML = `
+        <div class="alert-err" style="margin-bottom:20px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+          <span>Could not load shop data: ${esc(permError?.message || 'Permission denied')}.</span>
+          <button type="button" class="btn btn-soft" style="padding:6px 12px;font-size:12px;" onclick="location.reload()">Refresh</button>
+        </div>
+      `;
+    } else if (ckEl && doneCount < steps.length && !localStorage.getItem(DISMISS_KEY)) {
       ckEl.innerHTML = `
         <div class="app-card app-card--accent" style="padding:18px 20px;margin-bottom:20px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
@@ -221,7 +230,7 @@ export async function renderOverview(container, { profile, navigate }) {
       });
     }
 
-    if (salesSnap.docs.length === 0 && shouldAutoStartTour(shopId)) {
+    if (!permError && salesSnap.docs.length === 0 && prodSnap.docs.length === 0 && shouldAutoStartTour(shopId)) {
       openWelcomeTour({ shopId, navigate });
     }
   } catch (e) {}

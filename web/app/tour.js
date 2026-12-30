@@ -90,6 +90,8 @@ function waitForElement(selector, timeoutMs = 900) {
 }
 
 export function openWelcomeTour({ shopId, navigate }) {
+  if (document.getElementById('sl-takeover')) return;
+  markTourDone(shopId);
   ['pos-tour-click-shield', 'pos-tour-spot', 'pos-tour-tip'].forEach((id) => {
     const old = document.getElementById(id);
     if (old) old.remove();

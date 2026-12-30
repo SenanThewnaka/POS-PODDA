@@ -14,21 +14,27 @@ service cloud.firestore {
       return isAuthenticated() && exists(authUserPath());
     }
 
+    function isVerifiedOwner(userData) {
+      return request.auth.token.email_verified == true ||
+        ('isVerified' in userData && userData.isVerified == true);
+    }
+
     function isActiveUser() {
       return authUserExists() &&
         (!('isActive' in get(authUserPath()).data) || get(authUserPath()).data.isActive == true) &&
         (!('isDeleted' in get(authUserPath()).data) || get(authUserPath()).data.isDeleted != true) &&
-        (get(authUserPath()).data.role != 'owner' || request.auth.token.email_verified == true);
-    }
-
-    function isShopMember(shopId) {
-      return isActiveUser() && get(authUserPath()).data.shopId == shopId;
+        (('role' in get(authUserPath()).data && get(authUserPath()).data.role != 'owner') || isVerifiedOwner(get(authUserPath()).data));
     }
 
     function isShopOwner(shopId) {
-      return isShopMember(shopId) &&
-        get(authUserPath()).data.role == 'owner' &&
-        get(authUserPath()).data.shopId == shopId;
+      return isActiveUser() &&
+        (!('role' in get(authUserPath()).data) || get(authUserPath()).data.role == 'owner') &&
+        (request.auth.uid == shopId || ('shopId' in get(authUserPath()).data && get(authUserPath()).data.shopId == shopId));
+    }
+
+    function isShopMember(shopId) {
+      return isActiveUser() &&
+        (isShopOwner(shopId) || ('shopId' in get(authUserPath()).data && get(authUserPath()).data.shopId == shopId));
     }
 
     // Owners bypass feature checks; every staff account, including managers,
@@ -75,13 +81,13 @@ service cloud.firestore {
         (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is timestamp) &&
         (!('isVerified' in data) || data.isVerified == null || data.isVerified is bool) &&
         (!('welcomeSent' in data) || data.welcomeSent == null || data.welcomeSent is bool) &&
-        (!('verificationCode' in data) || data.verificationCode == null) &&
+        (!('verificationCode' in data) || data.verificationCode == null || (data.verificationCode is string && data.verificationCode.size() <= 50)) &&
         (!('roleId' in data) || data.roleId == null || (data.roleId is string && data.roleId.size() <= 128)) &&
         (!('permissions' in data) || data.permissions == null || data.permissions is map) &&
-        (!('plan' in data) || (data.plan is string && data.plan in ['free', 'trial', 'plus', 'pro'])) &&
-        (!('currentPlan' in data) || (data.currentPlan is string && data.currentPlan in ['free', 'trial', 'plus', 'pro'])) &&
-        (!('subscriptionStatus' in data) || (data.subscriptionStatus is string && data.subscriptionStatus in ['active', 'inactive', 'expired', 'trial'])) &&
-        (!('billingCycle' in data) || (data.billingCycle is string && data.billingCycle in ['monthly', 'quarterly', 'semi_annual', 'yearly', 'lifetime', 'trial'])) &&
+        (!('plan' in data) || data.plan == null || (data.plan is string && data.plan in ['free', 'trial', 'plus', 'pro'])) &&
+        (!('currentPlan' in data) || data.currentPlan == null || (data.currentPlan is string && data.currentPlan in ['free', 'trial', 'plus', 'pro'])) &&
+        (!('subscriptionStatus' in data) || data.subscriptionStatus == null || (data.subscriptionStatus is string && data.subscriptionStatus in ['active', 'inactive', 'expired', 'trial'])) &&
+        (!('billingCycle' in data) || data.billingCycle == null || (data.billingCycle is string && data.billingCycle in ['monthly', 'quarterly', 'semi_annual', 'yearly', 'lifetime', 'trial'])) &&
         (!('expiryDate' in data) || data.expiryDate == null || data.expiryDate is timestamp) &&
         (!('whopMembershipId' in data) || data.whopMembershipId == null || (data.whopMembershipId is string && data.whopMembershipId.size() <= 128)) &&
         (!('cancelAtPeriodEnd' in data) || data.cancelAtPeriodEnd == null || data.cancelAtPeriodEnd is bool) &&
@@ -112,6 +118,7 @@ service cloud.firestore {
       return isValidUser(data) && data.uid == userId &&
         !('whopMembershipId' in data) &&
         !('cancelAtPeriodEnd' in data) &&
+        (!('verificationCode' in data) || data.verificationCode == null) &&
         (!('plan' in data) || data.plan in ['free', 'trial']) &&
         (!('currentPlan' in data) || data.currentPlan in ['free', 'trial']) &&
         (!('subscriptionStatus' in data) || data.subscriptionStatus in ['active', 'trial', 'inactive', 'expired']) &&
@@ -175,38 +182,58 @@ service cloud.firestore {
       );
     }
 
+    function isValidSessionClaimUpdate() {
+      let data = request.resource.data;
+      return (!('activeSessionId' in data) || data.activeSessionId == null || (data.activeSessionId is string && data.activeSessionId.size() <= 128)) &&
+        (!('activeDeviceName' in data) || data.activeDeviceName == null || (data.activeDeviceName is string && data.activeDeviceName.size() <= 100)) &&
+        (!('lastSessionClaimedAt' in data) || data.lastSessionClaimedAt == null || data.lastSessionClaimedAt is timestamp);
+    }
+
     function canUpdateUser(userId) {
       return isAuthenticated() &&
+        subscriptionFieldsUnchanged() &&
+        verificationFieldsSafe() &&
         (
-          request.auth.uid == userId ||
-          ('shopId' in resource.data && resource.data.shopId == request.auth.uid && isShopOwner(resource.data.shopId))
-        ) &&
-        isValidUser(request.resource.data) &&
-        request.resource.data.uid == resource.data.uid &&
-        request.resource.data.shopId == resource.data.shopId &&
-        (
-          (request.auth.uid == userId && resource.data.role == 'owner' &&
-            request.resource.data.role == 'owner' && request.auth.token.email != null &&
-            request.resource.data.email.lower() == request.auth.token.email.lower() &&
-            (request.auth.token.email_verified == true ||
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'isVerified', 'verificationCode']))) ||
           (
-            request.auth.uid == userId && resource.data.role != 'owner' &&
-            request.resource.data.role == resource.data.role &&
-            request.resource.data.email == resource.data.email &&
-            request.resource.data.roleId == resource.data.roleId &&
-            request.resource.data.isActive == resource.data.isActive &&
-            request.resource.data.permissions == resource.data.permissions
+            request.auth.uid == userId &&
+            (!('role' in resource.data) || resource.data.role == 'owner') &&
+            isVerifiedOwner(resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'activeSessionId', 'activeDeviceName', 'lastSessionClaimedAt'
+            ]) &&
+            isValidSessionClaimUpdate()
           ) ||
           (
-            request.auth.uid != userId &&
-            resource.data.shopId == request.auth.uid && isShopOwner(resource.data.shopId) &&
-            request.resource.data.role != 'owner' &&
-            request.resource.data.email == resource.data.email
+            (
+              request.auth.uid == userId ||
+              ('shopId' in resource.data && resource.data.shopId == request.auth.uid && isShopOwner(resource.data.shopId))
+            ) &&
+            isValidUser(request.resource.data) &&
+            request.resource.data.uid == resource.data.uid &&
+            request.resource.data.shopId == resource.data.shopId &&
+            (
+              (request.auth.uid == userId && resource.data.role == 'owner' &&
+                request.resource.data.role == 'owner' && request.auth.token.email != null &&
+                request.resource.data.email.lower() == request.auth.token.email.lower() &&
+                (isVerifiedOwner(resource.data) ||
+                  request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'isVerified', 'verificationCode']))) ||
+              (
+                request.auth.uid == userId && resource.data.role != 'owner' &&
+                request.resource.data.role == resource.data.role &&
+                request.resource.data.email == resource.data.email &&
+                request.resource.data.roleId == resource.data.roleId &&
+                request.resource.data.isActive == resource.data.isActive &&
+                request.resource.data.permissions == resource.data.permissions
+              ) ||
+              (
+                request.auth.uid != userId &&
+                resource.data.shopId == request.auth.uid && isShopOwner(resource.data.shopId) &&
+                request.resource.data.role != 'owner' &&
+                request.resource.data.email == resource.data.email
+              )
+            )
           )
-        ) &&
-        subscriptionFieldsUnchanged() &&
-        verificationFieldsSafe();
+        );
     }
 
     function canDeleteUser(userId) {

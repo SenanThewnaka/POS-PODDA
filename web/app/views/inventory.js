@@ -924,6 +924,9 @@ export async function renderInventory(container, { profile, initialFilter = 'all
       if (openAction === 'service') openServiceModal(null);
       else if (openAction === 'product') openProductModal(null);
     }
+  }, (err) => {
+    console.error('[inventory] listener error:', err);
+    if (window.showAppToast) window.showAppToast('Could not load inventory: ' + (err?.message || 'Permission denied'), true);
   });
 
   return () => { stopInvScanner(); unsub(); };
