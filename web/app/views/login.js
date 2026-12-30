@@ -67,6 +67,12 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
               <button type="button" class="pw-toggle" data-target="auth-pass2" aria-label="Show password" aria-pressed="false">${EYE_OPEN_SVG}</button>
             </div>
           </div>
+          <div id="signup-consent-field" style="display:none;margin:0 0 14px;">
+            <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;line-height:1.45;">
+              <input id="auth-consent" type="checkbox" style="margin-top:3px;width:16px;height:16px;flex-shrink:0;">
+              <span>I agree to the <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);text-decoration:underline;">Terms &amp; Conditions</a> and <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);text-decoration:underline;">Privacy Policy</a> (Sri Lanka PDPA).</span>
+            </label>
+          </div>
           <div id="forgot-row" style="text-align:right;margin:-4px 0 14px;">
             <button type="button" id="forgot-btn" style="background:none;border:none;color:var(--brand-cerulean);font-size:12.5px;font-weight:700;cursor:pointer;">Forgot Password?</button>
           </div>
@@ -109,6 +115,8 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
   const usernameInput = container.querySelector('#auth-username');
   const confirmField = container.querySelector('#confirm-pass-field');
   const confirmInput = container.querySelector('#auth-pass2');
+  const consentField = container.querySelector('#signup-consent-field');
+  const consentInput = container.querySelector('#auth-consent');
   const passInput = container.querySelector('#auth-pass');
   const switchPrompt = container.querySelector('#auth-switch-prompt');
   const orSep = container.querySelector('#auth-or-sep');
@@ -157,6 +165,9 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
     usernameInput.required = isStaff;
     confirmField.style.display = isSignup ? 'flex' : 'none';
     confirmInput.required = isSignup;
+    consentField.style.display = isSignup ? 'block' : 'none';
+    consentInput.required = isSignup;
+    if (!isSignup) consentInput.checked = false;
     passInput.autocomplete = isSignup ? 'new-password' : 'current-password';
     orSep.style.display = isStaff ? 'none' : 'flex';
     googleBtn.style.display = isStaff ? 'none' : 'inline-flex';
@@ -185,6 +196,10 @@ export function renderLogin(container, { onThemeToggle, themeIconHtml }) {
     const pass = passInput.value;
     if (mode === 'signup' && pass !== confirmInput.value) {
       showMsg('Passwords do not match.');
+      return;
+    }
+    if (mode === 'signup' && !consentInput.checked) {
+      showMsg('Please agree to the Terms & Conditions and Privacy Policy to create an account.');
       return;
     }
     submitBtn.disabled = true;

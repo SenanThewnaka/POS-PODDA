@@ -103,6 +103,19 @@ export async function renderProfile(container, { profile, onRefreshProfile }) {
           `}
         </div>
       </div>
+
+      <div class="app-card" style="padding:20px 24px;margin-top:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;">
+        <div>
+          <h2 style="font-family:var(--font-display);font-size:17px;margin:0 0 4px;">Privacy &amp; Data Rights (Sri Lanka PDPA)</h2>
+          <p style="margin:0;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+            You can edit your details above, export business reports from <strong>Reports &amp; P&amp;L</strong>, or request permanent account &amp; data deletion.
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <a href="/privacy" target="_blank" rel="noopener" class="btn btn-ghost" style="font-size:12px;">Privacy Policy</a>
+          <a href="mailto:info@synthora.lk?subject=${encodeURIComponent(`POS Podda Account Deletion Request (${profile.shopName || profile.uid})`)}&body=${encodeURIComponent(`Hello Synthora Software,\n\nPlease delete my POS Podda account and associated personal data.\nAccount Email/ID: ${loginDisplay}\nUser ID: ${profile.uid}\n`)}" class="btn btn-soft" style="font-size:12px;color:#DC2626;">Request Account Deletion</a>
+        </div>
+      </div>
     </div>
   `;
 
