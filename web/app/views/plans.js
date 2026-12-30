@@ -3,7 +3,7 @@ import { esc, isSafeHttpsUrl } from '../validation.js?v=20261224c';
 import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
 
 const PAYHERE_ENABLED = true;
-const WHOP_ENABLED = true;
+const WHOP_ENABLED = false;
 
 const CYCLES = {
   monthly: { label: '1 Month', plus: 1500, pro: 2900, plusNote: 'Standard monthly billing', proNote: 'Standard monthly billing' },
@@ -77,10 +77,9 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             </p>
           </div>
         </div>
-        ${isPaidPlan ? `
+        ${isPaidPlan && !profile.cancelAtPeriodEnd && profile.whopMembershipId ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            ${!profile.cancelAtPeriodEnd && profile.whopMembershipId ? '<button type="button" id="plans-cancel-sub" class="btn btn-soft" style="font-size:12px;color:#DC2626;">Cancel Auto-Renewal</button>' : ''}
-            <a href="https://whop.com/hub" target="_blank" rel="noopener" class="btn btn-ghost" style="font-size:12px;">Manage on Whop</a>
+            <button type="button" id="plans-cancel-sub" class="btn btn-soft" style="font-size:12px;color:#DC2626;">Cancel Auto-Renewal</button>
           </div>
         ` : ''}
       </div>
@@ -158,7 +157,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
       </div>
 
       <div class="app-card" style="margin-top:14px;padding:14px 18px;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        Payments are processed securely via PayHere (Visa, Mastercard, Amex, LankaQR, FriMi, Genie), Whop, or HNB Bank Transfer and governed by our
+        Payments are processed securely via PayHere (Visa, Mastercard, Amex, LankaQR, FriMi, Genie) or HNB Bank Transfer and governed by our
         <a href="/terms" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Terms &amp; Conditions</a>,
         <a href="/refund" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Return &amp; Refund Policy</a>, and
         <a href="/privacy" target="_blank" rel="noopener" style="color:var(--brand-cerulean);font-weight:700;text-decoration:underline;">Privacy Policy</a>.
