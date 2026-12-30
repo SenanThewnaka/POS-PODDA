@@ -83,6 +83,8 @@ service cloud.firestore {
         (!('subscriptionStatus' in data) || (data.subscriptionStatus is string && data.subscriptionStatus in ['active', 'inactive', 'expired', 'trial'])) &&
         (!('billingCycle' in data) || (data.billingCycle is string && data.billingCycle in ['monthly', 'quarterly', 'semi_annual', 'yearly', 'lifetime', 'trial'])) &&
         (!('expiryDate' in data) || data.expiryDate == null || data.expiryDate is timestamp) &&
+        (!('whopMembershipId' in data) || data.whopMembershipId == null || (data.whopMembershipId is string && data.whopMembershipId.size() <= 128)) &&
+        (!('cancelAtPeriodEnd' in data) || data.cancelAtPeriodEnd == null || data.cancelAtPeriodEnd is bool) &&
         (!('activeSessionId' in data) || data.activeSessionId == null || (data.activeSessionId is string && data.activeSessionId.size() <= 128)) &&
         (!('activeDeviceName' in data) || data.activeDeviceName == null || (data.activeDeviceName is string && data.activeDeviceName.size() <= 100)) &&
         (!('lastSessionClaimedAt' in data) || data.lastSessionClaimedAt == null || data.lastSessionClaimedAt is timestamp);
@@ -108,6 +110,8 @@ service cloud.firestore {
 
     function isValidInitialUser(data, userId) {
       return isValidUser(data) && data.uid == userId &&
+        !('whopMembershipId' in data) &&
+        !('cancelAtPeriodEnd' in data) &&
         (!('plan' in data) || data.plan in ['free', 'trial']) &&
         (!('currentPlan' in data) || data.currentPlan in ['free', 'trial']) &&
         (!('subscriptionStatus' in data) || data.subscriptionStatus in ['active', 'trial', 'inactive', 'expired']) &&
@@ -124,7 +128,8 @@ service cloud.firestore {
     // client updates. Admin SDK subscription fulfillment bypasses these rules.
     function subscriptionFieldsUnchanged() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-        'plan', 'currentPlan', 'subscriptionStatus', 'billingCycle', 'expiryDate'
+        'plan', 'currentPlan', 'subscriptionStatus', 'billingCycle', 'expiryDate',
+        'whopMembershipId', 'cancelAtPeriodEnd'
       ]);
     }
 
@@ -307,8 +312,21 @@ service cloud.firestore {
       }
 
       match /roles/{roleId} {
-        allow read: if isShopMember(shopId);
+        allow read: if isShopOwner(shopId);
         allow write: if isShopOwner(shopId);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if hasPermission(shopId, 'CAN_VIEW_SALES_REPORTS');
+        allow create, update: if hasPermission(shopId, 'CAN_VIEW_SALES_REPORTS') &&
+          request.resource.data.keys().hasAll(['id', 'title', 'amount']) &&
+          request.resource.data.id == expenseId &&
+          request.resource.data.title is string &&
+          request.resource.data.title.size() > 0 &&
+          request.resource.data.title.size() <= 120 &&
+          request.resource.data.amount is number &&
+          request.resource.data.amount > 0;
+        allow delete: if isShopOwner(shopId);
       }
 
       match /suppliers/{supplierId} {

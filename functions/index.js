@@ -147,7 +147,7 @@ exports.createCheckoutSession = onCall(
   const customerAddress = String(userData.shopAddress || "Colombo").substring(0, 200);
   const customerCity = "Colombo";
 
-  const orderId = `sub_${uid.substring(0, 8)}_${Date.now()}`;
+  const orderId = `sub_${crypto.randomBytes(12).toString("hex")}`;
   const amountFormatted = planOption.priceLkr.toFixed(2);
   const appBaseUrl = getAppBaseUrl();
   const returnUrl = `${appBaseUrl}/app?payment=success&orderId=${encodeURIComponent(orderId)}#plans`;
@@ -291,6 +291,8 @@ exports.payhereRedirect = onRequest(
       .join("\n      ");
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
     return res.status(200).send(`<!DOCTYPE html>
 <html lang="en">
 <head>

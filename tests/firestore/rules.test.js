@@ -9,6 +9,7 @@ const {
 } = require("@firebase/rules-unit-testing");
 const {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   setDoc,
@@ -286,4 +287,160 @@ test("an email with prior trial history cannot claim another active trial", asyn
     expiryDate: expiry,
     permissions: {},
   }));
+});
+
+test("clients cannot set or tamper with Whop subscription fields but can update profile when set by Admin SDK", async () => {
+  const email = "whop-owner@example.com";
+  const uid = "whop-owner-1";
+  const db = testEnv.authenticatedContext(uid, { email, email_verified: true }).firestore();
+
+  // Initial create with whopMembershipId or cancelAtPeriodEnd must fail
+  await assertFails(setDoc(doc(db, `users/${uid}`), {
+    uid,
+    email,
+    name: "Whop Owner",
+    role: "owner",
+    shopId: uid,
+    isActive: true,
+    isVerified: true,
+    whopMembershipId: "mem_spoofed",
+    permissions: {},
+  }));
+  await assertFails(setDoc(doc(db, `users/${uid}`), {
+    uid,
+    email,
+    name: "Whop Owner",
+    role: "owner",
+    shopId: uid,
+    isActive: true,
+    isVerified: true,
+    cancelAtPeriodEnd: false,
+    permissions: {},
+  }));
+
+  // Seed user as if Admin SDK wrote Whop fields
+  await seed(`users/${uid}`, profile(uid, {
+    email,
+    role: "owner",
+    shopId: uid,
+    plan: "pro",
+    currentPlan: "pro",
+    subscriptionStatus: "active",
+    billingCycle: "monthly",
+    whopMembershipId: "mem_123456",
+    cancelAtPeriodEnd: false,
+  }));
+
+  // Client cannot update whopMembershipId or cancelAtPeriodEnd
+  await assertFails(updateDoc(doc(db, `users/${uid}`), { whopMembershipId: "mem_other" }));
+  await assertFails(updateDoc(doc(db, `users/${uid}`), { cancelAtPeriodEnd: true }));
+
+  // Legitimate profile update still succeeds with Whop fields present
+  await assertSucceeds(updateDoc(doc(db, `users/${uid}`), {
+    name: "Updated Whop Owner",
+    shopAddress: "123 Main St",
+  }));
+});
+
+test("only shop owner can read and write shop roles", async () => {
+  await seedShopMembers({ stockkeeper: false });
+  await seed("users/manager-1", profile("manager-1", {
+    email: "manager@shop.sme",
+    role: "manager",
+    permissions: { CAN_VIEW_SALES_REPORTS: true },
+  }));
+  await seed("shops/owner-1/roles/role-1", {
+    id: "role-1",
+    name: "Cashier",
+    pin: "1234",
+  });
+
+  const cashierDb = testEnv.authenticatedContext("cashier-1", {
+    email: "cashier@shop.sme",
+    email_verified: false,
+  }).firestore();
+  const managerDb = testEnv.authenticatedContext("manager-1", {
+    email: "manager@shop.sme",
+    email_verified: false,
+  }).firestore();
+  const ownerDb = testEnv.authenticatedContext("owner-1", {
+    email: "owner-1@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertFails(getDoc(doc(cashierDb, "shops/owner-1/roles/role-1")));
+  await assertFails(getDoc(doc(managerDb, "shops/owner-1/roles/role-1")));
+  await assertSucceeds(getDoc(doc(ownerDb, "shops/owner-1/roles/role-1")));
+  await assertSucceeds(setDoc(doc(ownerDb, "shops/owner-1/roles/role-2"), {
+    id: "role-2",
+    name: "Supervisor",
+    pin: "5678",
+  }));
+});
+
+test("expenses require CAN_VIEW_SALES_REPORTS to read/create/update and owner to delete", async () => {
+  await seedShopMembers({ stockkeeper: false });
+  await seed("users/reporter-1", profile("reporter-1", {
+    email: "reporter@shop.sme",
+    role: "manager",
+    permissions: { CAN_VIEW_SALES_REPORTS: true },
+  }));
+
+  const cashierDb = testEnv.authenticatedContext("cashier-1", {
+    email: "cashier@shop.sme",
+    email_verified: false,
+  }).firestore();
+  const reporterDb = testEnv.authenticatedContext("reporter-1", {
+    email: "reporter@shop.sme",
+    email_verified: false,
+  }).firestore();
+  const ownerDb = testEnv.authenticatedContext("owner-1", {
+    email: "owner-1@example.com",
+    email_verified: true,
+  }).firestore();
+
+  const validExpense = {
+    id: "exp-1",
+    title: "Electricity Bill",
+    amount: 4500,
+    category: "Utilities",
+  };
+
+  // Cashier without CAN_VIEW_SALES_REPORTS cannot create or read
+  await assertFails(setDoc(doc(cashierDb, "shops/owner-1/expenses/exp-1"), validExpense));
+  await assertFails(getDoc(doc(cashierDb, "shops/owner-1/expenses/exp-1")));
+
+  // Reporter with CAN_VIEW_SALES_REPORTS can create, read, and update valid expenses
+  await assertSucceeds(setDoc(doc(reporterDb, "shops/owner-1/expenses/exp-1"), validExpense));
+  await assertSucceeds(getDoc(doc(reporterDb, "shops/owner-1/expenses/exp-1")));
+  await assertSucceeds(updateDoc(doc(reporterDb, "shops/owner-1/expenses/exp-1"), {
+    title: "Updated Electricity Bill",
+    amount: 4800,
+  }));
+
+  // Validation checks: mismatched id, empty/oversized title, non-positive amount
+  await assertFails(setDoc(doc(reporterDb, "shops/owner-1/expenses/exp-bad-id"), {
+    id: "wrong-id",
+    title: "Water",
+    amount: 100,
+  }));
+  await assertFails(setDoc(doc(reporterDb, "shops/owner-1/expenses/exp-empty"), {
+    id: "exp-empty",
+    title: "",
+    amount: 100,
+  }));
+  await assertFails(setDoc(doc(reporterDb, "shops/owner-1/expenses/exp-long"), {
+    id: "exp-long",
+    title: "a".repeat(121),
+    amount: 100,
+  }));
+  await assertFails(setDoc(doc(reporterDb, "shops/owner-1/expenses/exp-zero"), {
+    id: "exp-zero",
+    title: "Zero",
+    amount: 0,
+  }));
+
+  // Reporter cannot delete; owner can delete
+  await assertFails(deleteDoc(doc(reporterDb, "shops/owner-1/expenses/exp-1")));
+  await assertSucceeds(deleteDoc(doc(ownerDb, "shops/owner-1/expenses/exp-1")));
 });
