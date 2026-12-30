@@ -55,6 +55,15 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
     ? profile.expiryDate.toDate()
     : (profile.expiryDate ? new Date(profile.expiryDate) : null);
   const expStr = expDateObj && !Number.isNaN(expDateObj.getTime()) ? expDateObj.toLocaleDateString('en-GB') : '';
+  const isLifetime = activeCycle === 'lifetime';
+  const daysLeft = expDateObj && !Number.isNaN(expDateObj.getTime())
+    ? Math.max(0, Math.ceil((expDateObj.getTime() - Date.now()) / 86400000))
+    : null;
+  const planStatusBadge = isLifetime
+    ? '<span class="pill-badge pill-badge--ok" style="font-size:10px;">LIFETIME ACCESS</span>'
+    : (daysLeft !== null && daysLeft > 0
+      ? `<span class="pill-badge ${daysLeft <= 5 ? 'pill-badge--warn' : 'pill-badge--ok'}" style="font-size:10px;">${daysLeft} DAY${daysLeft === 1 ? '' : 'S'} LEFT · EXPIRES ${esc(expStr)}</span>`
+      : (expStr ? `<span class="pill-badge pill-badge--warn" style="font-size:10px;">EXPIRED (${esc(expStr)})</span>` : ''));
   const isActivePaid = isPaidPlan && String(profile.subscriptionStatus || '').toLowerCase() === 'active' && (!expDateObj || expDateObj > new Date());
 
   container.innerHTML = `
@@ -65,6 +74,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--brand-cerulean);font-weight:600;">CURRENT PLAN: ${currentPlan}</span>
+              ${planStatusBadge}
               <span class="pill-badge pill-badge--ok" style="font-size:10px;">PAYHERE LIVE (LKR)</span>
               <span class="pill-badge" style="font-size:10px;">HNB BANK TRANSFER</span>
             </div>

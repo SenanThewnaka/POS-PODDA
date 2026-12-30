@@ -51,7 +51,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261230e';
+const V = '20261230f';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];
@@ -262,6 +262,8 @@ function renderAppShell(profile) {
   const allowed = getAllowedRoutes();
   const canNav = (r) => allowed.includes(r);
   const counterLabel = isOwner ? (staff ? `${staff.name} (${staff.role})` : 'Owner') : `${profile.name || 'Staff'} (${profile.role})`;
+  const isLifetime = String(profile.billingCycle || '').toLowerCase() === 'lifetime';
+  const planMeta = !isOwner ? '' : (isLifetime ? ' · Lifetime' : (sub.isExpired ? ' · Expired' : ((sub.plan === 'trial' || sub.plan === 'plus' || sub.plan === 'pro') && profile.expiryDate ? ` · ${sub.daysLeft}d left` : '')));
 
   appEl.innerHTML = `
     <div class="app-shell">
@@ -273,7 +275,7 @@ function renderAppShell(profile) {
 
         <div class="shop-pill-card">
           <div class="shop-pill-name">${shopName}</div>
-          <div class="shop-pill-plan">PLAN: ${plan}${isOwner && sub.plan === 'trial' ? ` · ${sub.daysLeft}d left` : ''}</div>
+          <div class="shop-pill-plan">PLAN: ${plan}${planMeta}</div>
         </div>
 
         ${isOwner ? `
