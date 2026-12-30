@@ -51,7 +51,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261230d';
+const V = '20261230e';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];

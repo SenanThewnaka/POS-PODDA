@@ -17,7 +17,7 @@ const SUBSCRIPTION_CATALOG = {
   plus: {
     name: "POS Podda Plus (+)",
     options: {
-      monthly: { months: 1, durationDays: 30, priceLkr: 1500, amountCents: 150000, label: "1 Month" },
+      monthly: { months: 1, durationDays: 30, priceLkr: 100, amountCents: 10000, label: "1 Month" },
       quarterly: { months: 3, durationDays: 90, priceLkr: 4200, amountCents: 420000, label: "3 Months" },
       semi_annual: { months: 6, durationDays: 180, priceLkr: 7900, amountCents: 790000, label: "6 Months" },
       yearly: { months: 12, durationDays: 365, priceLkr: 14900, amountCents: 1490000, label: "1 Year" },

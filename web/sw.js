@@ -1,4 +1,4 @@
-const V = '20261230d';
+const V = '20261230e';
 const CACHE_NAME = `pospodda-shell-v${V}`;
 const CDN_CACHE = 'pospodda-cdn-v11.1.0';
 
