@@ -101,7 +101,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
         <article class="app-card" style="padding:24px;display:flex;flex-direction:column;">
           <span class="card-index">01 · SINGLE COUNTER</span>
           <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 6px;">POS Podda Plus (+)</h2>
-          <p class="plan-desc">Unlimited sales, Digital Naya Potha, GRN &amp; single-counter lock.</p>
+          <p class="plan-desc">Unlimited sales, Digital Naya Potha, basic reports &amp; single-counter lock.</p>
           <div>
             <span id="inapp-plus-price" class="plan-amount">LKR 4,200</span>
             <span id="inapp-plus-per" class="plan-period">/ 3 months</span>
@@ -110,7 +110,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <ul class="plan-features">
             <li><span class="check-circle">✓</span>Unlimited Sales &amp; Thermal Receipts</li>
             <li><span class="check-circle">✓</span>Customer Credit Book (Naya Potha)</li>
-            <li><span class="check-circle">✓</span>Supplier GRN Management</li>
+            <li><span class="check-circle">✓</span>Basic Sales History &amp; Expense Logs</li>
           </ul>
           ${PAYHERE_ENABLED
             ? '<button type="button" class="btn btn-primary js-payhere-btn" data-tier="plus" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>'
@@ -124,7 +124,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
         <article class="app-card app-card--accent" style="padding:24px;display:flex;flex-direction:column;">
           <span class="card-index">02 · MULTI-STAFF &amp; ANALYTICS</span>
           <h2 style="font-family:var(--font-display);font-size:20px;margin:0 0 6px;">POS Podda Pro</h2>
-          <p class="plan-desc">Unlimited devices, multi-cashier roles, margin masking &amp; P&amp;L.</p>
+          <p class="plan-desc">Unlimited devices, Suppliers &amp; GRN, multi-cashier roles, P&amp;L &amp; Smart AI.</p>
           <div>
             <span id="inapp-pro-price" class="plan-amount">LKR 7,900</span>
             <span id="inapp-pro-per" class="plan-period">/ 3 months</span>
@@ -132,9 +132,9 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
           <div id="inapp-pro-note" class="plan-meta">Save Rs. 800</div>
           <ul class="plan-features">
             <li><span class="check-circle">✓</span>Everything in Plus (+) Included</li>
-            <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
-            <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
-            <li><span class="check-circle">✓</span>Smart AI Insights &amp; Ask My Shop Copilot</li>
+            <li><span class="check-circle">✓</span>Unlimited Devices &amp; Staff Logins</li>
+            <li><span class="check-circle">✓</span>Suppliers &amp; GRN Management</li>
+            <li><span class="check-circle">✓</span>Full Profit &amp; Loss (P&amp;L) &amp; Smart AI</li>
           </ul>
           ${PAYHERE_ENABLED
             ? '<button type="button" class="btn btn-primary js-payhere-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>'

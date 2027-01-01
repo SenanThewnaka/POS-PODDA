@@ -1,5 +1,6 @@
 import { getAuthModule, getFirestoreModule, getDocOfflineFirst } from './firebase.js';
 import { esc, validatePin } from './validation.js?v=20261224c';
+import { LANGS, getLang, setLang, t, applyDomTranslations } from './i18n.js?v=20270101h';
 
 const root = document.documentElement;
 const appEl = document.getElementById('app');
@@ -51,10 +52,10 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20270101c';
+const V = '20270101h';
 let swPinFails = 0;
 let swPinLockUntil = 0;
-const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'insights', 'staff', 'settings', 'plans', 'profile'];
+const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'insights', 'staff', 'settings', 'plans', 'profile', 'customer-display'];
 const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',
   pos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 20h12M9 10h6"/></svg>',
@@ -247,6 +248,40 @@ window.addEventListener('beforeinstallprompt', (e) => {
   if (btn) btn.style.display = 'inline-flex';
 });
 
+window.addEventListener('pospodda-lang-change', () => {
+  if (!currentProfile) return;
+  const route = currentRoute || 'overview';
+  renderAppShell(currentProfile);
+  navigate(route);
+});
+
+let _i18nScheduled = false;
+let _i18nTranslating = false;
+function scheduleDomTranslate() {
+  const lang = getLang();
+  if (lang === 'en' || _i18nTranslating || _i18nScheduled) return;
+  _i18nScheduled = true;
+  requestAnimationFrame(() => {
+    _i18nScheduled = false;
+    const curLang = getLang();
+    if (curLang === 'en') return;
+    _i18nTranslating = true;
+    try {
+      if (appEl) applyDomTranslations(appEl, curLang);
+      const tourTip = document.getElementById('pos-tour-tip');
+      if (tourTip) applyDomTranslations(tourTip, curLang);
+    } finally {
+      _i18nTranslating = false;
+    }
+  });
+}
+if (typeof MutationObserver !== 'undefined' && appEl) {
+  const mo = new MutationObserver(() => {
+    if (!_i18nTranslating && getLang() !== 'en') scheduleDomTranslate();
+  });
+  mo.observe(appEl, { childList: true, subtree: true });
+}
+
 function cleanupView() {
   if (typeof currentCleanup === 'function') {
     currentCleanup();
@@ -262,6 +297,12 @@ function renderAppShell(profile) {
   const staff = getActiveStaff();
   const allowed = getAllowedRoutes();
   const canNav = (r) => allowed.includes(r);
+  const lang = getLang();
+  const langSwitcherHtml = (cls = 'shell-lang-btn') => `
+    <div role="group" aria-label="Language" style="display:inline-flex;border:1px solid var(--border-medium);border-radius:9px;overflow:hidden;">
+      ${LANGS.map((l) => `<button type="button" class="${cls} btn ${l.code === lang ? 'btn-primary' : 'btn-ghost'}" data-lang="${l.code}" style="border-radius:0;padding:5px 8px;font-size:11px;border:none;">${esc(l.label)}</button>`).join('')}
+    </div>
+  `;
   const counterLabel = isOwner ? (staff ? `${staff.name} (${staff.role})` : 'Owner') : `${profile.name || 'Staff'} (${profile.role})`;
   const isLifetime = String(profile.billingCycle || '').toLowerCase() === 'lifetime';
   const planMeta = !isOwner ? '' : (isLifetime ? ' · Lifetime' : (sub.isExpired ? ' · Expired' : ((sub.plan === 'trial' || sub.plan === 'plus' || sub.plan === 'pro') && profile.expiryDate ? ` · ${sub.daysLeft}d left` : '')));
@@ -291,35 +332,37 @@ function renderAppShell(profile) {
         `}
 
         <div id="shell-offline-pill" style="display:${navigator.onLine ? 'none' : 'block'};background:#FEF3C7;color:#92400E;border-radius:8px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:center;">
-          Offline Mode · Syncs on reconnect
+          ${esc(t('nav.offline', lang))}
         </div>
 
         <nav class="sidebar-nav" aria-label="App Navigation" style="overflow-y:auto;">
-          <div class="nav-group-label">Daily Counter</div>
-          ${canNav('overview') ? `<button type="button" class="nav-item active" data-route="overview">${ICONS.overview}<span>Overview</span></button>` : ''}
-          ${canNav('pos') ? `<button type="button" class="nav-item" data-route="pos">${ICONS.pos}<span>POS Counter</span></button>` : ''}
-          ${canNav('credit') ? `<button type="button" class="nav-item" data-route="credit">${ICONS.credit}<span>Naya Potha</span></button>` : ''}
-          ${canNav('shifts') ? `<button type="button" class="nav-item" data-route="shifts">${ICONS.shifts}<span>Shifts &amp; Z-Report</span></button>` : ''}
+          <div class="nav-group-label">${esc(t('nav.daily', lang))}</div>
+          ${canNav('overview') ? `<button type="button" class="nav-item active" data-route="overview">${ICONS.overview}<span>${esc(t('nav.overview', lang))}</span></button>` : ''}
+          ${canNav('pos') ? `<button type="button" class="nav-item" data-route="pos">${ICONS.pos}<span>${esc(t('nav.pos', lang))}</span></button>` : ''}
+          ${canNav('credit') ? `<button type="button" class="nav-item" data-route="credit">${ICONS.credit}<span>${esc(t('nav.credit', lang))}</span></button>` : ''}
+          ${canNav('shifts') ? `<button type="button" class="nav-item" data-route="shifts">${ICONS.shifts}<span>${esc(t('nav.shifts', lang))}</span></button>` : ''}
 
-          ${canNav('inventory') || canNav('services') || canNav('grn') ? '<div class="nav-group-label">Stock &amp; Supply</div>' : ''}
-          ${canNav('inventory') ? `<button type="button" class="nav-item" data-route="inventory">${ICONS.inventory}<span>Inventory &amp; Stock</span></button>` : ''}
-          ${canNav('services') ? `<button type="button" class="nav-item" data-route="services">${ICONS.services}<span>Services</span></button>` : ''}
-          ${canNav('grn') ? `<button type="button" class="nav-item" data-route="grn">${ICONS.grn}<span>Suppliers &amp; GRN</span></button>` : ''}
+          ${canNav('inventory') || canNav('services') || canNav('grn') ? `<div class="nav-group-label">${esc(t('nav.stock', lang))}</div>` : ''}
+          ${canNav('inventory') ? `<button type="button" class="nav-item" data-route="inventory">${ICONS.inventory}<span>${esc(t('nav.inventory', lang))}</span></button>` : ''}
+          ${canNav('services') ? `<button type="button" class="nav-item" data-route="services">${ICONS.services}<span>${esc(t('nav.services', lang))}</span></button>` : ''}
+          ${canNav('grn') ? `<button type="button" class="nav-item" data-route="grn">${ICONS.grn}<span>${esc(t('nav.grn', lang))}${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
 
-          ${canNav('reports') || canNav('staff') || canNav('settings') || canNav('plans') || canNav('profile') ? '<div class="nav-group-label">Business &amp; Account</div>' : ''}
-          ${canNav('reports') ? `<button type="button" class="nav-item" data-route="reports">${ICONS.reports}<span>Reports &amp; P&amp;L</span></button>` : ''}
-          ${canNav('insights') ? `<button type="button" class="nav-item" data-route="insights">${ICONS.insights}<span>Smart AI${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
-          ${canNav('staff') ? `<button type="button" class="nav-item" data-route="staff">${ICONS.staff}<span>Staff &amp; Roles${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
-          ${canNav('settings') ? `<button type="button" class="nav-item" data-route="settings">${ICONS.settings}<span>Shop Settings</span></button>` : ''}
-          ${canNav('plans') ? `<button type="button" class="nav-item" data-route="plans">${ICONS.plans}<span>Plans &amp; Billing</span></button>` : ''}
-          ${canNav('profile') ? `<button type="button" class="nav-item" data-route="profile">${ICONS.profile}<span>My Profile</span></button>` : ''}
+          ${canNav('reports') || canNav('insights') || canNav('staff') || canNav('settings') || canNav('plans') || canNav('profile') ? `<div class="nav-group-label">${esc(t('nav.business', lang))}</div>` : ''}
+          ${canNav('reports') ? `<button type="button" class="nav-item" data-route="reports">${ICONS.reports}<span>${esc(t('nav.reports', lang))}</span></button>` : ''}
+          ${canNav('insights') ? `<button type="button" class="nav-item" data-route="insights">${ICONS.insights}<span>${esc(t('nav.insights', lang))}${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
+          ${canNav('staff') ? `<button type="button" class="nav-item" data-route="staff">${ICONS.staff}<span>${esc(t('nav.staff', lang))}${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
+          ${canNav('settings') ? `<button type="button" class="nav-item" data-route="settings">${ICONS.settings}<span>${esc(t('nav.settings', lang))}</span></button>` : ''}
+          ${canNav('plans') ? `<button type="button" class="nav-item" data-route="plans">${ICONS.plans}<span>${esc(t('nav.plans', lang))}</span></button>` : ''}
+          ${canNav('profile') ? `<button type="button" class="nav-item" data-route="profile">${ICONS.profile}<span>${esc(t('nav.profile', lang))}</span></button>` : ''}
         </nav>
 
-        <button type="button" id="shell-install-btn" class="btn btn-primary" style="display:${deferredInstallPrompt ? 'inline-flex' : 'none'};width:100%;padding:8px 10px;font-size:12px;">Install POS Podda App</button>
+        <button type="button" id="shell-install-btn" class="btn btn-primary" style="display:${deferredInstallPrompt ? 'inline-flex' : 'none'};width:100%;padding:8px 10px;font-size:12px;">${esc(t('nav.install', lang))}</button>
+
+        <div style="display:flex;justify-content:center;">${langSwitcherHtml()}</div>
 
         <div style="display:flex;gap:8px;align-items:center;">
           <button type="button" id="shell-theme-btn" class="theme-toggle" aria-label="Toggle color theme">${themeIconHtml()}</button>
-          <button type="button" id="shell-signout-btn" class="btn btn-ghost" style="flex:1;padding:9px 12px;font-size:12.5px;">Sign Out</button>
+          <button type="button" id="shell-signout-btn" class="btn btn-ghost" style="flex:1;padding:9px 12px;font-size:12.5px;">${esc(t('nav.signOut', lang))}</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;font-size:11px;color:var(--text-muted);padding-top:4px;">
           <a href="/about" target="_blank" rel="noopener">About</a> ·
@@ -335,9 +378,10 @@ function renderAppShell(profile) {
             <span class="brand-mark" style="width:28px;height:28px;"><img src="icons/Icon-192.png" alt="POS Podda"></span>
             <strong style="font-family:var(--font-display);font-size:15px;">${shopName}</strong>
           </button>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${langSwitcherHtml('mob-lang-btn')}
             <button type="button" id="mob-theme-btn" class="theme-toggle" style="width:34px;height:34px;">${themeIconHtml()}</button>
-            <button type="button" id="mob-signout-btn" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Sign Out</button>
+            <button type="button" id="mob-signout-btn" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;">${esc(t('nav.signOut', lang))}</button>
           </div>
         </header>
 
@@ -353,10 +397,10 @@ function renderAppShell(profile) {
       </div>
 
       <nav class="app-bottom-nav" aria-label="Mobile Navigation">
-        <button type="button" class="nav-item" data-route="pos">POS</button>
-        <button type="button" class="nav-item" data-route="credit">Credit</button>
-        <button type="button" class="nav-item" data-route="inventory">Stock</button>
-        <button type="button" class="nav-item" id="mob-more-btn">More</button>
+        <button type="button" class="nav-item" data-route="pos">${esc(t('nav.posShort', lang))}</button>
+        <button type="button" class="nav-item" data-route="credit">${esc(t('nav.creditShort', lang))}</button>
+        <button type="button" class="nav-item" data-route="inventory">${esc(t('nav.stockShort', lang))}</button>
+        <button type="button" class="nav-item" id="mob-more-btn">${esc(t('nav.more', lang))}</button>
       </nav>
     </div>
     <div id="more-drawer-host"></div>
@@ -408,6 +452,13 @@ function renderAppShell(profile) {
   const swBtn = document.getElementById('shell-switch-btn');
   if (swBtn) swBtn.addEventListener('click', openSwitchModal);
 
+  document.querySelectorAll('.shell-lang-btn, .mob-lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = setLang(btn.dataset.lang);
+      window.dispatchEvent(new CustomEvent('pospodda-lang-change', { detail: next }));
+    });
+  });
+
   document.querySelectorAll('[data-route]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.route));
   });
@@ -418,20 +469,20 @@ function renderAppShell(profile) {
       <div class="modal-backdrop" id="more-backdrop">
         <div class="app-card app-card--accent modal-card view-enter">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-family:var(--font-display);font-size:17px;">All Features</strong>
-            <button type="button" id="more-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">Close</button>
+            <strong style="font-family:var(--font-display);font-size:17px;">${esc(t('nav.allFeatures', lang))}</strong>
+            <button type="button" id="more-close" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">${esc(t('nav.close', lang))}</button>
           </div>
           <div class="more-drawer-grid">
-            <button type="button" class="btn btn-ghost js-more-nav" data-r="overview">Overview</button>
-            <button type="button" class="btn btn-ghost js-more-nav" data-r="services">Services</button>
-            <button type="button" class="btn btn-ghost js-more-nav" data-r="shifts">Shifts &amp; Z-Report</button>
-            <button type="button" class="btn btn-ghost js-more-nav" data-r="grn">Suppliers &amp; GRN</button>
-            ${canNav('reports') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="reports">Reports &amp; P&amp;L</button>' : ''}
-            ${canNav('insights') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="insights">Smart AI (Pro)</button>' : ''}
-            ${canNav('staff') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="staff">Staff &amp; Roles</button>' : ''}
-            ${canNav('settings') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="settings">Shop Settings</button>' : ''}
-            ${canNav('profile') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="profile">My Profile</button>' : ''}
-            ${canNav('plans') ? '<button type="button" class="btn btn-primary js-more-nav" data-r="plans">Plans &amp; Billing</button>' : ''}
+            <button type="button" class="btn btn-ghost js-more-nav" data-r="overview">${esc(t('nav.overview', lang))}</button>
+            <button type="button" class="btn btn-ghost js-more-nav" data-r="services">${esc(t('nav.services', lang))}</button>
+            <button type="button" class="btn btn-ghost js-more-nav" data-r="shifts">${esc(t('nav.shifts', lang))}</button>
+            <button type="button" class="btn btn-ghost js-more-nav" data-r="grn">${esc(t('nav.grn', lang))}</button>
+            ${canNav('reports') ? `<button type="button" class="btn btn-ghost js-more-nav" data-r="reports">${esc(t('nav.reports', lang))}</button>` : ''}
+            ${canNav('insights') ? `<button type="button" class="btn btn-ghost js-more-nav" data-r="insights">${esc(t('nav.insights', lang))}</button>` : ''}
+            ${canNav('staff') ? `<button type="button" class="btn btn-ghost js-more-nav" data-r="staff">${esc(t('nav.staff', lang))}</button>` : ''}
+            ${canNav('settings') ? `<button type="button" class="btn btn-ghost js-more-nav" data-r="settings">${esc(t('nav.settings', lang))}</button>` : ''}
+            ${canNav('profile') ? `<button type="button" class="btn btn-ghost js-more-nav" data-r="profile">${esc(t('nav.profile', lang))}</button>` : ''}
+            ${canNav('plans') ? `<button type="button" class="btn btn-primary js-more-nav" data-r="plans">${esc(t('nav.plans', lang))}</button>` : ''}
           </div>
         </div>
       </div>
@@ -537,6 +588,13 @@ async function navigate(route, opts = {}) {
     window.history.replaceState(null, '', '#' + safeRoute);
   }
 
+  document.querySelectorAll('.shell-lang-btn, .mob-lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = setLang(btn.dataset.lang);
+      window.dispatchEvent(new CustomEvent('pospodda-lang-change', { detail: next }));
+    });
+  });
+
   document.querySelectorAll('[data-route]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.route === safeRoute);
   });
@@ -578,6 +636,20 @@ async function navigate(route, opts = {}) {
     return;
   }
 
+  if (safeRoute === 'grn' && !isPro) {
+    host.innerHTML = `
+      <div class="app-card app-card--accent" style="padding:32px;text-align:center;max-width:520px;margin:24px auto;">
+        <img src="assets/3d/barcode-box.png" alt="POS Podda Pro" style="width:72px;height:72px;object-fit:contain;margin-bottom:10px;">
+        <span class="pill-badge" style="margin-bottom:8px;">POS PODDA PRO</span>
+        <h2 style="font-family:var(--font-display);margin:6px 0 8px;">Suppliers &amp; GRN Management</h2>
+        <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;">Supplier profiles, payable tracking, and GRN stock receiving are included in POS Podda Pro.</p>
+        <button type="button" id="pro-go-plans" class="btn btn-primary">Upgrade to Pro</button>
+      </div>
+    `;
+    host.querySelector('#pro-go-plans').addEventListener('click', () => navigate('plans'));
+    return;
+  }
+
   try {
     const viewMap = {
       overview: () => import(`./views/overview.js?v=${V}`).then((m) => m.renderOverview(host, { profile: currentProfile, navigate })),
@@ -589,12 +661,14 @@ async function navigate(route, opts = {}) {
       grn: () => import(`./views/grn.js?v=${V}`).then((m) => m.renderGrn(host, { profile: currentProfile })),
       reports: () => import(`./views/reports.js?v=${V}`).then((m) => m.renderReports(host, { profile: currentProfile, isPro, navigate })),
       insights: () => import(`./views/insights.js?v=${V}`).then((m) => m.renderInsights(host, { profile: currentProfile, isPro, navigate })),
+      'customer-display': () => import(`./views/customer_display.js?v=${V}`).then((m) => m.renderCustomerDisplay(host, { profile: currentProfile })),
       staff: () => import(`./views/staff.js?v=${V}`).then((m) => m.renderStaff(host, { profile: currentProfile, openSwitchModal, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
       settings: () => import(`./views/settings.js?v=${V}`).then((m) => m.renderSettings(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
       plans: () => import(`./views/plans.js?v=${V}`).then((m) => m.renderPlans(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
       profile: () => import(`./views/profile.js?v=${V}`).then((m) => m.renderProfile(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) }))
     };
     currentCleanup = await viewMap[safeRoute]();
+    scheduleDomTranslate();
   } catch (err) {
     console.error('[router] failed to load view:', safeRoute, err);
     host.innerHTML = '<div class="alert-err">Could not load this view. Please check your connection and try again.</div>';

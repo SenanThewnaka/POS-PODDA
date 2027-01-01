@@ -1,4 +1,5 @@
 // POS Podda sharing, WhatsApp, SMS, pure-JS PDF 1.4 generator, and CSV export
+import { getLang } from './i18n.js?v=20270101h';
 
 function toast(msg, isErr = false) {
   if (typeof window !== 'undefined' && typeof window.showAppToast === 'function') {
@@ -88,11 +89,31 @@ export function formatSettlementText(profile, cust, paidAmount, remaining) {
 export function formatReminderText(profile, cust) {
   const shop = profile.shopName || 'POS Podda';
   const bal = Number(cust.currentBalance || 0);
+  const lang = getLang();
+  const hasQr = Boolean(profile.lankaQrPayload || profile.lankaQrImage);
+  const qrMerchant = profile.lankaQrMerchantName || shop;
+  if (lang === 'si') {
+    return [
+      `ආයුබෝවන් ${cust.name || 'පාරිභෝගිකයා'},`,
+      `*${shop}* වෙතින් ඔබගේ හිඟ ණය පොතේ ශේෂය *LKR ${money(bal)}* බව කාරුණිකව මතක් කර සිටිමු.`,
+      hasQr ? `ඔබට LankaQR (${qrMerchant}) හරහා ද ගෙවිය හැක.` : '',
+      profile.shopMobile ? `වැඩි විස්තර සඳහා: ${profile.shopMobile}. ස්තූතියි!` : 'ස්තූතියි!'
+    ].filter(Boolean).join('\n');
+  }
+  if (lang === 'ta') {
+    return [
+      `வணக்கம் ${cust.name || 'வாடிக்கையாளர்'},`,
+      `*${shop}* கடையில் உங்கள் கடன் நிலுவை *LKR ${money(bal)}* என்பதை அன்புடன் நினைவூட்டுகிறோம்.`,
+      hasQr ? `நீங்கள் LankaQR (${qrMerchant}) மூலமாகவும் செலுத்தலாம்.` : '',
+      profile.shopMobile ? `தொடர்புக்கு: ${profile.shopMobile}. நன்றி!` : 'நன்றி!'
+    ].filter(Boolean).join('\n');
+  }
   return [
     `Hello ${cust.name || 'Customer'},`,
     `Friendly reminder from *${shop}*: your outstanding credit (Naya Potha) balance is *LKR ${money(bal)}*.`,
+    hasQr ? `You can also settle directly via LankaQR (${qrMerchant}).` : '',
     profile.shopMobile ? `Please contact us on ${profile.shopMobile} for any questions. Thank you!` : 'Thank you!'
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 export function buildReminderDoc(profile, cust) {

@@ -51,6 +51,19 @@ service cloud.firestore {
       );
     }
 
+    function isProPlanData(data) {
+      return (('plan' in data && data.plan in ['pro', 'trial']) ||
+          ('currentPlan' in data && data.currentPlan in ['pro', 'trial'])) &&
+        (!('subscriptionStatus' in data) || !(data.subscriptionStatus in ['expired', 'inactive'])) &&
+        (!('expiryDate' in data) || data.expiryDate == null || data.expiryDate > request.time ||
+          ('billingCycle' in data && data.billingCycle == 'lifetime'));
+    }
+
+    function isShopProPlan(shopId) {
+      let shopUserPath = /databases/$(database)/documents/users/$(shopId);
+      return exists(shopUserPath) && isProPlanData(get(shopUserPath).data);
+    }
+
     function isValidEmail(email) {
       return email is string &&
         email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
@@ -360,11 +373,13 @@ service cloud.firestore {
       }
 
       match /suppliers/{supplierId} {
-        allow read, write: if hasPermission(shopId, 'CAN_MANAGE_GRN');
+        allow read: if hasPermission(shopId, 'CAN_MANAGE_GRN');
+        allow write: if hasPermission(shopId, 'CAN_MANAGE_GRN') && isShopProPlan(shopId);
       }
 
       match /grn/{grnId} {
-        allow read, write: if hasPermission(shopId, 'CAN_MANAGE_GRN');
+        allow read: if hasPermission(shopId, 'CAN_MANAGE_GRN');
+        allow write: if hasPermission(shopId, 'CAN_MANAGE_GRN') && isShopProPlan(shopId);
       }
 
       match /stats/{statId} {

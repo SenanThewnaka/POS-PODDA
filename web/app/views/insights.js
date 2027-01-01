@@ -1,32 +1,24 @@
 import { getFirestoreModule, getDocsOfflineFirst } from '../firebase.js';
 import { esc } from '../validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101c';
-
-const SUGGESTIONS = [
-  'What will run out soon?',
-  'Top 5 profitable items',
-  'Compare this week vs last week',
-  'Who owes me the most?',
-  'Show dead stock',
-  'Draft Sinhala Naya Potha reminder'
-];
+import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101h';
+import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101h';
 
 function lkr(n) {
   return 'LKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
 }
 
 export async function renderInsights(container, { profile, isPro = true, navigate }) {
+  const lang = getLang();
+
   if (!isPro) {
     container.innerHTML = `
       <div class="view-enter">
         <div class="app-card app-card--accent" style="padding:32px;text-align:center;max-width:560px;margin:20px auto;">
           <img src="assets/3d/analytics-chart.png" alt="POS Podda Pro Smart AI" style="width:72px;height:72px;object-fit:contain;margin-bottom:10px;">
           <span class="pill-badge" style="margin-bottom:8px;">POS PODDA PRO</span>
-          <h1 style="font-family:var(--font-display);font-size:24px;margin:6px 0 10px;">Smart AI Insights &amp; Ask My Shop</h1>
-          <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;line-height:1.6;">
-            Unlock your 0–100 Shop Health Score, 14-day Stockout &amp; Restock Forecaster, Dead-Stock Detector, and interactive "Ask My Shop" Copilot — works instantly &amp; offline.
-          </p>
-          <button type="button" id="ai-upg-btn" class="btn btn-primary" style="padding:12px 24px;">Upgrade to POS Podda Pro</button>
+          <h1 style="font-family:var(--font-display);font-size:24px;margin:6px 0 10px;">${esc(t('ai.upgradeTitle', lang))}</h1>
+          <p style="font-size:13.5px;color:var(--text-muted);margin:0 0 18px;line-height:1.6;">${esc(t('ai.upgradeDesc', lang))}</p>
+          <button type="button" id="ai-upg-btn" class="btn btn-primary" style="padding:12px 24px;">${esc(t('ai.upgradeBtn', lang))}</button>
         </div>
       </div>
     `;
@@ -41,16 +33,28 @@ export async function renderInsights(container, { profile, isPro = true, navigat
     <div class="view-enter">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
         <div>
-          <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">POS PODDA PRO · SMART INTELLIGENCE</div>
-          <h1 style="font-family:var(--font-display);font-size:24px;margin:2px 0 0;">Smart AI Insights</h1>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">${esc(t('ai.kicker', lang))}</div>
+          <h1 style="font-family:var(--font-display);font-size:24px;margin:2px 0 0;">${esc(t('ai.title', lang))}</h1>
         </div>
-        <button type="button" id="ai-refresh-btn" class="btn btn-soft">Refresh Analysis</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div role="group" aria-label="Language" style="display:inline-flex;border:1px solid var(--border-medium);border-radius:10px;overflow:hidden;">
+            ${LANGS.map((l) => `<button type="button" class="js-ai-lang btn ${l.code === lang ? 'btn-primary' : 'btn-ghost'}" data-lang="${l.code}" style="border-radius:0;padding:6px 10px;font-size:11.5px;border:none;">${esc(l.label)}</button>`).join('')}
+          </div>
+          <button type="button" id="ai-refresh-btn" class="btn btn-soft">${esc(t('ai.refresh', lang))}</button>
+        </div>
       </div>
       <div id="ai-body">
-        <div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">Analyzing your shop sales, stock velocity, expenses &amp; Naya Potha...</div>
+        <div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">${esc(t('ai.analyzing', lang))}</div>
       </div>
     </div>
   `;
+
+  container.querySelectorAll('.js-ai-lang').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = setLang(btn.dataset.lang);
+      window.dispatchEvent(new CustomEvent('pospodda-lang-change', { detail: next }));
+    });
+  });
 
   const bodyEl = container.querySelector('#ai-body');
   let activeTab = 'restock';
@@ -58,7 +62,7 @@ export async function renderInsights(container, { profile, isPro = true, navigat
   const chatHistory = [];
 
   async function loadAndAnalyze() {
-    bodyEl.innerHTML = '<div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">Analyzing your shop sales, stock velocity, expenses &amp; Naya Potha...</div>';
+    bodyEl.innerHTML = `<div class="app-card" style="padding:28px;text-align:center;color:var(--text-muted);">${esc(t('ai.analyzing', lang))}</div>`;
     try {
       const { db, collection, query, where, orderBy, limit } = await getFirestoreModule();
       const [salesSnap, prodSnap, custSnap, expSnap, grnSnap] = await Promise.all([
@@ -74,17 +78,18 @@ export async function renderInsights(container, { profile, isPro = true, navigat
         products: prodSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
         customers: custSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
         expenses: expSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        grns: grnSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        grns: grnSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        lang
       });
 
       if (chatHistory.length === 0) {
-        chatHistory.push({
-          role: 'ai',
-          title: `Hi! I'm your ${shopName} Smart Assistant`,
-          answer: `Your Shop Health Score is ${currentAnalysis.score}/100 (${currentAnalysis.grade}). Tap any question below or type your own.`,
-          bullets: [],
-          copyText: null
-        });
+        const greetTitle = lang === 'si' ? `ආයුබෝවන්! මම ${shopName} ස්මාර්ට් සහායකයා` : (lang === 'ta' ? `வணக்கம்! நான் ${shopName} ஸ்மார்ட் உதவியாளர்` : `Hi! I'm your ${shopName} Smart Assistant`);
+        const greetAns = lang === 'si'
+          ? `ඔබේ ව්‍යාපාර සෞඛ්‍ය ලකුණු ${currentAnalysis.score}/100 (${currentAnalysis.grade}). පහත ප්‍රශ්නයක් තෝරන්න හෝ ඔබේම ප්‍රශ්නයක් ටයිප් කරන්න.`
+          : (lang === 'ta'
+            ? `உங்கள் கடை ஆரோக்கிய மதிப்பெண் ${currentAnalysis.score}/100 (${currentAnalysis.grade}). கீழே உள்ள கேள்வியைத் தட்டவும் அல்லது உங்கள் கேள்வியை தட்டச்சு செய்யவும்.`
+            : `Your Shop Health Score is ${currentAnalysis.score}/100 (${currentAnalysis.grade}). Tap any question below or type your own.`);
+        chatHistory.push({ role: 'ai', title: greetTitle, answer: greetAns, bullets: [], copyText: null });
       }
 
       renderDashboard();
@@ -107,7 +112,7 @@ export async function renderInsights(container, { profile, isPro = true, navigat
           ${m.bullets && m.bullets.length ? `<ul style="margin:8px 0 0;padding-left:18px;display:grid;gap:4px;">${m.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
           ${m.copyText ? `
             <pre style="margin:8px 0 6px;padding:10px;border-radius:8px;background:var(--bg-surface,#fff);border:1px solid var(--border-subtle);white-space:pre-wrap;font-family:inherit;font-size:12.5px;">${esc(m.copyText)}</pre>
-            <button type="button" class="btn btn-soft js-ai-copy" data-idx="${i}" style="padding:5px 10px;font-size:11.5px;">Copy Message</button>
+            <button type="button" class="btn btn-soft js-ai-copy" data-idx="${i}" style="padding:5px 10px;font-size:11.5px;">${esc(t('ai.copyBtn', lang))}</button>
           ` : ''}
         </div>
       `;
@@ -120,7 +125,7 @@ export async function renderInsights(container, { profile, isPro = true, navigat
         if (!msg || !msg.copyText) return;
         try {
           await navigator.clipboard.writeText(msg.copyText);
-          if (window.showAppToast) window.showAppToast('Copied to clipboard!');
+          if (window.showAppToast) window.showAppToast(t('ai.copied', lang));
         } catch {
           if (window.showAppToast) window.showAppToast('Copy failed — please select and copy manually.', true);
         }
@@ -137,14 +142,14 @@ export async function renderInsights(container, { profile, isPro = true, navigat
       tabHost.innerHTML = `
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
           <div style="font-size:13px;color:var(--text-muted);">
-            Items projected to run out within 10 days or below low-stock threshold · Est. 14-day restock budget: <strong style="color:var(--brand-cerulean);">${esc(lkr(a.totalRestockBudget))}</strong>
+            ${a.totalRestockBudget > 0 ? `<strong style="color:var(--brand-cerulean);">${esc(lkr(a.totalRestockBudget))}</strong>` : ''}
           </div>
-          <button type="button" id="ai-open-grn" class="btn btn-soft" style="padding:6px 12px;font-size:12px;">Open Suppliers &amp; GRN</button>
+          <button type="button" id="ai-open-grn" class="btn btn-soft" style="padding:6px 12px;font-size:12px;">${esc(t('ai.openGrn', lang))}</button>
         </div>
-        ${a.restockList.length === 0 ? '<div class="alert-ok">All active products have healthy stock levels for the next 10+ days.</div>' : `
+        ${a.restockList.length === 0 ? `<div class="alert-ok">${esc(t('ai.noRestock', lang))}</div>` : `
           <div style="overflow-x:auto;">
             <table class="data-table">
-              <thead><tr><th>Product</th><th>In Stock</th><th>Speed (30d)</th><th>Days Left</th><th>Suggested Reorder</th><th>Est. Cost</th></tr></thead>
+              <thead><tr><th>${esc(t('ai.colProduct', lang))}</th><th>${esc(t('ai.colStock', lang))}</th><th>${esc(t('ai.colSpeed', lang))}</th><th>${esc(t('ai.colDays', lang))}</th><th>${esc(t('ai.colReorder', lang))}</th><th>${esc(t('ai.colCost', lang))}</th></tr></thead>
               <tbody>
                 ${a.restockList.slice(0, 25).map((r) => `
                   <tr>
@@ -153,7 +158,7 @@ export async function renderInsights(container, { profile, isPro = true, navigat
                     <td style="font-family:var(--font-mono);">${r.dailyVel}/day</td>
                     <td><span class="pill-badge ${r.daysLeft <= 3 ? 'pill-badge--warn' : ''}">${r.daysLeft >= 999 ? 'Low' : `${r.daysLeft}d`}</span></td>
                     <td style="font-family:var(--font-mono);font-weight:700;">+${r.suggestedQty} ${esc(r.unit)}</td>
-                    <td style="font-family:var(--font-mono);">${r.hasCost ? esc(lkr(r.estCost)) : '<span style="color:var(--text-muted);">Cost not set</span>'}</td>
+                    <td style="font-family:var(--font-mono);">${r.hasCost ? esc(lkr(r.estCost)) : `<span style="color:var(--text-muted);">${esc(t('ai.costNotSet', lang))}</span>`}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -167,13 +172,13 @@ export async function renderInsights(container, { profile, isPro = true, navigat
       tabHost.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
           <div>
-            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 8px;">Dead / Slow Stock (0 sales in 30d)</h3>
-            <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 10px;">Capital tied up: <strong>${esc(lkr(a.deadStockValue))}</strong></p>
-            ${a.deadStock.length === 0 ? '<div class="alert-ok">No unsold stocked items in the last 30 days.</div>' : `
+            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 8px;">${esc(t('ai.deadTitle', lang))}</h3>
+            <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 10px;">${esc(t('ai.deadSub', lang))}: <strong>${esc(lkr(a.deadStockValue))}</strong></p>
+            ${a.deadStock.length === 0 ? `<div class="alert-ok">${esc(t('ai.noDead', lang))}</div>` : `
               <div style="display:grid;gap:8px;">
                 ${a.deadStock.slice(0, 12).map((d) => `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--bg-deep);font-size:13px;">
-                    <div><strong>${esc(d.name)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${d.stock} ${esc(d.unit)} unsold</div></div>
+                    <div><strong>${esc(d.name)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${d.stock} ${esc(d.unit)}</div></div>
                     <strong style="font-family:var(--font-mono);">${esc(lkr(d.tiedValue))}</strong>
                   </div>
                 `).join('')}
@@ -181,13 +186,13 @@ export async function renderInsights(container, { profile, isPro = true, navigat
             `}
           </div>
           <div>
-            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 8px;">Low / Negative Margin Alerts (&lt;10%)</h3>
-            <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 10px;">Products where selling price is close to or below cost price.</p>
-            ${a.marginLeaks.length === 0 ? '<div class="alert-ok">No margin leaks detected — all priced items have &ge;10% margin.</div>' : `
+            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 8px;">${esc(t('ai.marginTitle', lang))}</h3>
+            <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 10px;">${esc(t('ai.marginSub', lang))}</p>
+            ${a.marginLeaks.length === 0 ? `<div class="alert-ok">${esc(t('ai.noMargin', lang))}</div>` : `
               <div style="display:grid;gap:8px;">
                 ${a.marginLeaks.slice(0, 12).map((m) => `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--bg-deep);font-size:13px;">
-                    <div><strong>${esc(m.name)}</strong><div style="font-size:11.5px;color:var(--text-muted);">Cost ${esc(lkr(m.cost))} · Sell ${esc(lkr(m.sell))}</div></div>
+                    <div><strong>${esc(m.name)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${esc(lkr(m.cost))} -> ${esc(lkr(m.sell))}</div></div>
                     <span class="pill-badge pill-badge--warn">${m.marginPct}%</span>
                   </div>
                 `).join('')}
@@ -196,16 +201,38 @@ export async function renderInsights(container, { profile, isPro = true, navigat
           </div>
         </div>
       `;
+    } else if (activeTab === 'expiry') {
+      const list = a.expiringSoon || [];
+      tabHost.innerHTML = list.length === 0
+        ? '<div class="alert-ok">No products expiring within the next 30 days.</div>'
+        : `
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead><tr><th>${esc(t('ai.colProduct', lang))}</th><th>${esc(t('ai.colStock', lang))}</th><th>Expiry Date</th><th>Status</th><th>Stock Value</th></tr></thead>
+              <tbody>
+                ${list.slice(0, 25).map((ex) => `
+                  <tr>
+                    <td><strong>${esc(ex.name)}</strong></td>
+                    <td style="font-family:var(--font-mono);">${ex.stock} ${esc(ex.unit)}</td>
+                    <td style="font-family:var(--font-mono);">${esc(ex.expiryDateStr)}</td>
+                    <td><span class="pill-badge ${ex.daysUntilExp <= 7 ? 'pill-badge--warn' : ''}">${ex.daysUntilExp <= 0 ? 'Expired' : `${ex.daysUntilExp}d left`}</span></td>
+                    <td style="font-family:var(--font-mono);">${esc(lkr(ex.stockValue))}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
     } else {
       tabHost.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
           <div>
-            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 10px;">Top 5 Profit Drivers (30 Days)</h3>
-            ${a.topProfitItems.length === 0 ? '<div style="font-size:13px;color:var(--text-muted);">No sales data in the last 30 days.</div>' : `
+            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 10px;">${esc(t('ai.topProfitTitle', lang))}</h3>
+            ${a.topProfitItems.length === 0 ? '<div style="font-size:13px;color:var(--text-muted);">—</div>' : `
               <div style="display:grid;gap:8px;">
                 ${a.topProfitItems.map((it, idx) => `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--bg-deep);font-size:13px;">
-                    <div><strong>#${idx + 1} ${esc(it.name)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${Math.round(it.qty30 * 10) / 10} sold · ${esc(lkr(it.rev30))} sales</div></div>
+                    <div><strong>#${idx + 1} ${esc(it.name)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${Math.round(it.qty30 * 10) / 10} · ${esc(lkr(it.rev30))}</div></div>
                     <strong style="font-family:var(--font-mono);color:#059669;">+${esc(lkr(it.profit30))}</strong>
                   </div>
                 `).join('')}
@@ -213,19 +240,19 @@ export async function renderInsights(container, { profile, isPro = true, navigat
             `}
           </div>
           <div>
-            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 10px;">Peak Sales Timing (30 Days)</h3>
+            <h3 style="font-family:var(--font-display);font-size:16px;margin:0 0 10px;">${esc(t('ai.peakTitle', lang))}</h3>
             <div style="display:grid;gap:10px;">
               <div style="padding:12px 14px;border-radius:10px;background:var(--bg-deep);">
-                <div style="font-size:11.5px;color:var(--text-muted);">Busiest Day of Week</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">${esc(t('ai.peakDay', lang))}</div>
                 <strong style="font-size:17px;">${esc(a.peakDay)}</strong>
               </div>
               <div style="padding:12px 14px;border-radius:10px;background:var(--bg-deep);">
-                <div style="font-size:11.5px;color:var(--text-muted);">Peak Hour Window</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">${esc(t('ai.peakHour', lang))}</div>
                 <strong style="font-size:17px;">${esc(a.peakHourLabel)}</strong>
               </div>
               <div style="padding:12px 14px;border-radius:10px;background:var(--bg-deep);">
-                <div style="font-size:11.5px;color:var(--text-muted);">30-Day Bills &amp; Avg Basket</div>
-                <strong style="font-size:15px;">${a.bills30} bills · ${esc(lkr(a.bills30 > 0 ? a.rev30 / a.bills30 : 0))} avg</strong>
+                <div style="font-size:11.5px;color:var(--text-muted);">${esc(t('ai.avgBasket', lang))}</div>
+                <strong style="font-size:15px;">${a.bills30} · ${esc(lkr(a.bills30 > 0 ? a.rev30 / a.bills30 : 0))}</strong>
               </div>
             </div>
           </div>
@@ -237,13 +264,14 @@ export async function renderInsights(container, { profile, isPro = true, navigat
   function renderDashboard() {
     const a = currentAnalysis;
     const scoreColor = a.score >= 80 ? '#059669' : (a.score >= 65 ? 'var(--brand-cerulean,#2C6B8A)' : '#D97706');
+    const suggestions = getAiSuggestions(lang);
 
     bodyEl.innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-bottom:18px;">
         <section class="app-card app-card--accent" style="padding:22px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
             <div>
-              <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">SHOP HEALTH SCORE</div>
+              <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">${esc(t('ai.healthScore', lang))}</div>
               <div style="display:flex;align-items:baseline;gap:10px;margin-top:4px;">
                 <span style="font-family:var(--font-display);font-size:36px;font-weight:800;color:${scoreColor};">${a.score}</span>
                 <span style="font-size:14px;color:var(--text-muted);font-weight:700;">/ 100 · ${esc(a.grade)}</span>
@@ -252,36 +280,37 @@ export async function renderInsights(container, { profile, isPro = true, navigat
             <img src="assets/3d/analytics-chart.png" alt="Health Score" style="width:54px;height:54px;object-fit:contain;">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:12.5px;">
-            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">7d Momentum</span><br><strong>${a.weekChangePct >= 0 ? '+' : ''}${a.weekChangePct}% vs prev</strong></div>
-            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">30d Net Profit</span><br><strong>${esc(lkr(a.netProfit30))} (${a.netMarginPct}%)</strong></div>
-            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">Restock Alerts</span><br><strong>${a.restockList.length} item(s)</strong></div>
-            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">Naya Potha</span><br><strong>${esc(lkr(a.totalCredit))}</strong></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">${esc(t('ai.mom7d', lang))}</span><br><strong>${a.weekChangePct >= 0 ? '+' : ''}${a.weekChangePct}%</strong></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">${esc(t('ai.net30d', lang))}</span><br><strong>${esc(lkr(a.netProfit30))} (${a.netMarginPct}%)</strong></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">${esc(t('ai.restockAlerts', lang))}</span><br><strong>${a.restockList.length}</strong></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--bg-deep);"><span style="color:var(--text-muted);">${esc(t('ai.nayaPotha', lang))}</span><br><strong>${esc(lkr(a.totalCredit))}</strong></div>
           </div>
-          <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:700;margin-bottom:6px;">SMART BUSINESS BRIEF</div>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);font-weight:700;margin-bottom:6px;">${esc(t('ai.briefTitle', lang))}</div>
           <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;display:grid;gap:6px;">
             ${a.briefBullets.map((b) => `<li>${esc(b)}</li>`).join('')}
           </ul>
         </section>
 
         <section class="app-card" style="padding:22px;display:flex;flex-direction:column;">
-          <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">ASK MY SHOP · PRO COPILOT</div>
-          <h2 style="font-family:var(--font-display);font-size:18px;margin:4px 0 10px;">Instant Shop Assistant</h2>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">${esc(t('ai.copilotKicker', lang))}</div>
+          <h2 style="font-family:var(--font-display);font-size:18px;margin:4px 0 10px;">${esc(t('ai.copilotTitle', lang))}</h2>
           <div id="ai-chat-log" style="flex:1;min-height:190px;max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px;margin-bottom:10px;"></div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
-            ${SUGGESTIONS.map((s) => `<button type="button" class="btn btn-soft js-ai-sug" style="padding:4px 9px;font-size:11.5px;">${esc(s)}</button>`).join('')}
+            ${suggestions.map((s) => `<button type="button" class="btn btn-soft js-ai-sug" style="padding:4px 9px;font-size:11.5px;">${esc(s)}</button>`).join('')}
           </div>
           <form id="ai-ask-form" style="display:flex;gap:8px;">
-            <input id="ai-ask-input" class="input" type="text" maxlength="160" placeholder="Ask about profit, restock, dead stock, credit..." style="flex:1;">
-            <button type="submit" class="btn btn-primary" style="padding:10px 16px;">Ask</button>
+            <input id="ai-ask-input" class="input" type="text" maxlength="160" placeholder="${esc(t('ai.askPlaceholder', lang))}" style="flex:1;">
+            <button type="submit" class="btn btn-primary" style="padding:10px 16px;">${esc(t('ai.askBtn', lang))}</button>
           </form>
         </section>
       </div>
 
       <section class="app-card" style="padding:20px 22px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
-          <button type="button" class="btn ${activeTab === 'restock' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="restock">Restock Forecast (${a.restockList.length})</button>
-          <button type="button" class="btn ${activeTab === 'dead' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="dead">Dead Stock &amp; Margins (${a.deadStock.length + a.marginLeaks.length})</button>
-          <button type="button" class="btn ${activeTab === 'profit' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="profit">Top Profit &amp; Peak Hours</button>
+          <button type="button" class="btn ${activeTab === 'restock' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="restock">${esc(t('ai.tabRestock', lang))} (${a.restockList.length})</button>
+          <button type="button" class="btn ${activeTab === 'expiry' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="expiry">Expiring Soon (${(a.expiringSoon || []).length})</button>
+          <button type="button" class="btn ${activeTab === 'dead' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="dead">${esc(t('ai.tabDead', lang))} (${a.deadStock.length + a.marginLeaks.length})</button>
+          <button type="button" class="btn ${activeTab === 'profit' ? 'btn-primary' : 'btn-soft'} js-ai-tab" data-tab="profit">${esc(t('ai.tabProfit', lang))}</button>
         </div>
         <div id="ai-tab-host"></div>
       </section>
@@ -294,7 +323,7 @@ export async function renderInsights(container, { profile, isPro = true, navigat
       const clean = String(qText || '').trim();
       if (!clean || !currentAnalysis) return;
       chatHistory.push({ role: 'user', text: clean });
-      const resp = answerShopQuestion(clean, currentAnalysis, { shopName });
+      const resp = answerShopQuestion(clean, currentAnalysis, { shopName, lang });
       chatHistory.push({ role: 'ai', ...resp });
       renderChatMessages();
     }

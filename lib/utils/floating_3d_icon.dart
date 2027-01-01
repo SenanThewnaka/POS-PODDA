@@ -28,7 +28,10 @@ class _Floating3DIconState extends State<Floating3DIcon>
   @override
   void initState() {
     super.initState();
-    if (widget.animate) {
+    final isTestBinding = WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding');
+    if (widget.animate && !isTestBinding) {
       _controller = AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 2800),

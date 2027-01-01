@@ -6,6 +6,7 @@ import { ensureActiveShift } from '../shift_guard.js?v=20261224c';
 import { promptDialog } from '../ui_dialogs.js?v=20261224c';
 import { isSafeImageDataUrl } from '../validation.js?v=20261224c';
 import { buildDynamicLankaQr, renderQrDataUrl } from '../lankaqr.js?v=20270101a';
+import { publishLiveCart } from './customer_display.js?v=20270101h';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -65,6 +66,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <h2 style="font-family:var(--font-display);font-size:18px;margin:0;">Current Bill</h2>
             <div style="display:flex;gap:6px;">
+              <button type="button" id="pos-display-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;" title="Open Customer Display">Display</button>
               <button type="button" id="pos-park-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;">Hold</button>
               <button type="button" id="pos-parked-btn" class="btn btn-soft" style="padding:6px 10px;font-size:12px;">Parked (0)</button>
               <button type="button" id="pos-clear-cart" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;">Clear</button>
@@ -142,6 +144,8 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
 
   container.querySelector('#pos-add-srv-btn').addEventListener('click', () => navigate('services', { openAction: 'service' }));
   container.querySelector('#pos-add-prod-btn').addEventListener('click', () => navigate('inventory', { openAction: 'product' }));
+  const dispBtn = container.querySelector('#pos-display-btn');
+  if (dispBtn) dispBtn.addEventListener('click', () => window.open('/app.html#customer-display', 'pospodda-customer-display', 'width=960,height=640'));
 
   const gridEl = container.querySelector('#pos-grid');
   const cartEl = container.querySelector('#pos-cart-items');
@@ -584,6 +588,14 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     if (vatEl) vatEl.textContent = `LKR ${vat.toLocaleString('en-US')}`;
     netEl.textContent = `LKR ${net.toLocaleString('en-US')}`;
     changeEl.textContent = `LKR ${change.toLocaleString('en-US')}`;
+    publishLiveCart({
+      shopName: profile.shopName || 'POS Podda',
+      items: Array.from(cart.values()).map((it) => ({ name: it.product.name, qty: it.qty, unitPrice: it.unitPrice })),
+      net,
+      payMethod,
+      lankaQrPayload: profile.lankaQrPayload || '',
+      lankaQrImage: profile.lankaQrImage || ''
+    });
     if (mobCountEl || mobTotalEl) {
       let itemCount = 0;
       cart.forEach((it) => { itemCount += it.product.stockType === 'weight' ? 1 : it.qty; });

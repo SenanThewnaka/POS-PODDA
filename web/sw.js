@@ -1,4 +1,4 @@
-const V = '20270101c';
+const V = '20270101h';
 const CACHE_NAME = `pospodda-shell-v${V}`;
 const CDN_CACHE = 'pospodda-cdn-v11.1.0';
 
@@ -14,6 +14,8 @@ const APP_SHELL = [
   `/app/pnl_accounting.js?v=${V}`,
   `/app/lankaqr.js?v=${V}`,
   `/app/ai_insights.js?v=${V}`,
+  `/app/i18n.js?v=${V}`,
+  `/app/i18n_phrases.js?v=${V}`,
   `/app/shift_guard.js?v=${V}`,
   `/app/ui_dialogs.js?v=${V}`,
   `/app/barcode_utils.js?v=${V}`,
@@ -27,6 +29,7 @@ const APP_SHELL = [
   `/app/views/grn.js?v=${V}`,
   `/app/views/reports.js?v=${V}`,
   `/app/views/insights.js?v=${V}`,
+  `/app/views/customer_display.js?v=${V}`,
   `/app/views/staff.js?v=${V}`,
   `/app/views/settings.js?v=${V}`,
   `/app/views/plans.js?v=${V}`,
