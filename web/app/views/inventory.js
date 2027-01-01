@@ -156,6 +156,10 @@ export async function renderInventory(container, { profile, initialFilter = 'all
                 </div>
               </div>
               <div class="field">
+                <label for="p-expiry">Expiry Date (Optional — for Smart AI Alerts)</label>
+                <input id="p-expiry" class="input" type="date" value="${existing?.expiryDate ? new Date(typeof existing.expiryDate.toDate === 'function' ? existing.expiryDate.toDate() : existing.expiryDate).toISOString().slice(0, 10) : ''}">
+              </div>
+              <div class="field">
                 <label>Wholesale Buying Packs (for 1-tap Restock &amp; GRN)</label>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;">
                   ${presets.map((pr, idx) => {
@@ -323,6 +327,8 @@ export async function renderInventory(container, { profile, initialFilter = 'all
           const costPrice = Number(modalHost.querySelector('#p-cost').value || 0);
           const currentStock = Number(modalHost.querySelector('#p-stock').value || 0);
           const lowStockThreshold = Number(modalHost.querySelector('#p-low').value || 5);
+          const expiryRaw = (modalHost.querySelector('#p-expiry')?.value || '').trim();
+          const expiryDate = expiryRaw ? Timestamp.fromDate(new Date(expiryRaw + 'T00:00:00')) : null;
           const chosenUnit = stockType === 'weight' ? (modalHost.querySelector('#p-unit')?.value || 'kg') : 'pcs';
           const buyingOptions = [];
           modalHost.querySelectorAll('.js-pack-chk:checked').forEach((chk) => {
@@ -332,13 +338,13 @@ export async function renderInventory(container, { profile, initialFilter = 'all
           if (isEdit) {
             await updateDoc(doc(db, 'users', shopId, 'products', existing.id), {
               name, barcode: barcode || null, stockType, baseUnit: chosenUnit, buyingOptions,
-              sellingPrice, costPrice, currentStock, lowStockThreshold, productType: 'PHYSICAL'
+              sellingPrice, costPrice, currentStock, lowStockThreshold, expiryDate, productType: 'PHYSICAL'
             });
           } else {
             const ref = doc(collection(db, 'users', shopId, 'products'));
             await setDoc(ref, {
               id: ref.id, name, barcode: barcode || null, sellingPrice, costPrice, currentStock,
-              lowStockThreshold, stockType, baseUnit: chosenUnit, buyingOptions,
+              lowStockThreshold, expiryDate, stockType, baseUnit: chosenUnit, buyingOptions,
               productType: 'PHYSICAL', isVariablePrice: false, isActive: true, isTaxable: true,
               createdAt: Timestamp.now()
             });
@@ -610,6 +616,11 @@ export async function renderInventory(container, { profile, initialFilter = 'all
               </div>
             </div>
 
+            <div class="field">
+              <label for="qb-expiry">Batch Expiry Date (Optional)</label>
+              <input id="qb-expiry" class="input" type="date" value="">
+            </div>
+
             <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:10px;cursor:pointer;">
               <input id="qb-wac-chk" type="checkbox" checked>
               <span>Use Weighted Average Cost for Product P&amp;L</span>
@@ -733,11 +744,15 @@ export async function renderInventory(container, { profile, initialFilter = 'all
       const finalStat = amtPaid >= totalPaid - 0.01 ? 'PAID' : (amtPaid > 0 ? 'PARTIAL' : 'CREDIT');
 
       const batch = writeBatch(db);
-      batch.update(doc(db, 'users', shopId, 'products', prod.id), {
+      const qbExpRaw = (modalHost.querySelector('#qb-expiry')?.value || '').trim();
+      const qbExpTs = qbExpRaw ? Timestamp.fromDate(new Date(qbExpRaw + 'T00:00:00')) : null;
+      const prodPatch = {
         currentStock: increment(addedQty),
         costPrice: finalUnitCost,
         sellingPrice: sell
-      });
+      };
+      if (qbExpTs) prodPatch.expiryDate = qbExpTs;
+      batch.update(doc(db, 'users', shopId, 'products', prod.id), prodPatch);
 
       const grnRef = doc(collection(db, 'shops', shopId, 'grn'));
       batch.set(grnRef, {
@@ -754,6 +769,7 @@ export async function renderInventory(container, { profile, initialFilter = 'all
           quantity: addedQty,
           unitCostPrice: batchUnitCost,
           sellingPrice: sell,
+          expiryDate: qbExpTs,
           subTotal: totalPaid
         }],
         totalCost: totalPaid,

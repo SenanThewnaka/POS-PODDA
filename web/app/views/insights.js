@@ -1,7 +1,7 @@
 import { getFirestoreModule, getDocsOfflineFirst } from '../firebase.js';
 import { esc } from '../validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101h';
-import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101h';
+import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101i';
+import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101i';
 
 function lkr(n) {
   return 'LKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
