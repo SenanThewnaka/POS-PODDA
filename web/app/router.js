@@ -1,6 +1,7 @@
 import { getAuthModule, getFirestoreModule, getDocOfflineFirst } from './firebase.js';
 import { esc, validatePin } from './validation.js?v=20261224c';
-import { LANGS, getLang, setLang, t, applyDomTranslations } from './i18n.js?v=20270101i';
+import { LANGS, getLang, setLang, t, applyDomTranslations } from './i18n.js?v=20270101k';
+import { mountFloatingCopilot } from './ai_copilot.js?v=20270101k';
 
 const root = document.documentElement;
 const appEl = document.getElementById('app');
@@ -52,7 +53,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20270101i';
+const V = '20270101k';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'insights', 'staff', 'settings', 'plans', 'profile', 'customer-display'];
@@ -495,6 +496,13 @@ function renderAppShell(profile) {
         navigate(b.dataset.r);
       });
     });
+  });
+
+  mountFloatingCopilot({
+    profile,
+    isPro: isProPlan(profile),
+    getRoute: () => currentRoute,
+    navigate
   });
 }
 

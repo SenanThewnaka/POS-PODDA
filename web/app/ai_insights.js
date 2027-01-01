@@ -92,11 +92,30 @@ export function analyzeShopData({ sales = [], products = [], customers = [], exp
   }
 
   let exp30 = 0;
+  const expByCat = new Map();
   for (const e of expenses) {
     const dt = toDateObj(e?.date || e?.createdAt);
     if (!dt || dt.getTime() >= ms30d) {
-      exp30 += Number(e?.amount || 0);
+      const amt = Number(e?.amount || 0);
+      exp30 += amt;
+      const cat = String(e?.category || 'Other').trim() || 'Other';
+      expByCat.set(cat, (expByCat.get(cat) || 0) + amt);
     }
+  }
+  const topExpenseCategories = Array.from(expByCat.entries())
+    .map(([category, amount]) => ({ category, amount: Math.round(amount) }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5);
+
+  let voidedTodayCount = 0;
+  let voided30Count = 0;
+  for (const s of sales) {
+    if (!s || s.status !== 'voided') continue;
+    const dt = toDateObj(s.createdAt || s.timestamp);
+    if (!dt) continue;
+    const t = dt.getTime();
+    if (t >= startOfToday) voidedTodayCount += 1;
+    if (t >= ms30d) voided30Count += 1;
   }
 
   const grossProfit30 = rev30 - cogs30;
@@ -325,6 +344,9 @@ export function analyzeShopData({ sales = [], products = [], customers = [], exp
     deadStockValue,
     marginLeaks,
     expiringSoon,
+    topExpenseCategories,
+    voidedTodayCount,
+    voided30Count,
     topProfitItems,
     totalCredit,
     topDebtors: topDebtors.slice(0, 5),
@@ -364,7 +386,36 @@ export function answerShopQuestion(question, analysis, { shopName = 'our shop', 
         ? (L === 'si' ? `${top.name} (${amt}) සඳහා ණය මතක් කිරීමේ පණිවිඩය:` : (L === 'ta' ? `${top.name} (${amt}) க்கான கடன் நினைவூட்டல் செய்தி:` : `Reminder message for ${top.name} (${amt}):`))
         : (L === 'si' ? 'දැනට හිඟ ණය නොමැත. ඕනෑම වේලාවක භාවිතා කළ හැකි ආදර්ශ පණිවිඩය:' : (L === 'ta' ? 'தற்போது கடன் நிலுவை இல்லை. மாதிரி செய்தி:' : 'No pending Naya Potha balances. Template for later:')),
       bullets: [],
-      copyText: msg
+      copyText: msg,
+      action: { label: L === 'si' ? 'ණය පොත විවෘත කරන්න' : (L === 'ta' ? 'கடன் புத்தகத்தைத் திற' : 'Open Naya Potha'), route: 'credit' }
+    };
+  }
+
+  // Expiry / Batch alerts
+  if (/(expir|expiry|expire|කල් ඉකුත්|காலாவதி)/.test(q)) {
+    const list = (analysis.expiringSoon || []).slice(0, 6);
+    return {
+      title: L === 'si' ? 'කල් ඉකුත් වීමට ආසන්න භාණ්ඩ' : (L === 'ta' ? 'காலாவதியாகப் போகும் பொருட்கள்' : 'Expiring Soon (Next 30 Days)'),
+      answer: list.length > 0
+        ? (L === 'si' ? `ඉදිරි දින 30 තුළ භාණ්ඩ ${analysis.expiringSoon.length} ක් කල් ඉකුත් වීමට නියමිතයි.` : (L === 'ta' ? `அடுத்த 30 நாட்களில் ${analysis.expiringSoon.length} பொருட்கள் காலாவதியாக உள்ளன.` : `${analysis.expiringSoon.length} stocked item(s) expire within the next 30 days.`))
+        : (L === 'si' ? 'ඉදිරි දින 30 තුළ කල් ඉකුත් වන භාණ්ඩ නොමැත.' : (L === 'ta' ? 'அடுத்த 30 நாட்களில் காலாவதியாகும் பொருட்கள் இல்லை.' : 'No stocked products expiring within the next 30 days.')),
+      bullets: list.map((ex) => `${ex.name}: ${ex.stock} ${ex.unit} · ${ex.daysUntilExp <= 0 ? 'Expired' : `${ex.daysUntilExp}d left`} (${ex.expiryDateStr})`),
+      copyText: null,
+      action: { label: L === 'si' ? 'Smart AI බලන්න' : (L === 'ta' ? 'Smart AI பார்' : 'View Expiring Tab'), route: 'insights' }
+    };
+  }
+
+  // Expenses breakdown
+  if (/(money go|expense|spend|spent|වියදම්|செலவு)/.test(q)) {
+    const cats = analysis.topExpenseCategories || [];
+    return {
+      title: L === 'si' ? 'වියදම් විශ්ලේෂණය (දින 30)' : (L === 'ta' ? 'செலவு பகுப்பாய்வு (30 நாள்)' : '30-Day Expense Breakdown'),
+      answer: cats.length > 0
+        ? (L === 'si' ? `පසුගිය දින 30 මුළු වියදම් ${lkr(analysis.exp30)}.` : (L === 'ta' ? `கடந்த 30 நாள் மொத்த செலவு ${lkr(analysis.exp30)}.` : `Total expenses over the last 30 days: ${lkr(analysis.exp30)}.`))
+        : (L === 'si' ? 'පසුගිය දින 30 තුළ වියදම් වාර්තා වී නැත.' : (L === 'ta' ? 'கடந்த 30 நாட்களில் செலவுகள் பதிவு செய்யப்படவில்லை.' : 'No expenses recorded in the last 30 days.')),
+      bullets: cats.map((c) => `${c.category}: ${lkr(c.amount)}`),
+      copyText: null,
+      action: { label: L === 'si' ? 'වාර්තා විවෘත කරන්න' : (L === 'ta' ? 'அறிக்கைகளைத் திற' : 'Open Reports'), route: 'reports' }
     };
   }
 

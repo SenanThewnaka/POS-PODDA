@@ -1005,3 +1005,63 @@
 .pw-toggle:hover {
   color: var(--text-primary);
 }
+
+/* Global Floating Ask AI Copilot */
+.ai-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 22px;
+  z-index: 190;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: var(--brand-cerulean, #2C6B8A);
+  color: #fff;
+  font-family: var(--font-display, inherit);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(44, 107, 138, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.ai-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(44, 107, 138, 0.45);
+}
+.ai-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  background: rgba(15, 23, 42, 0.38);
+  display: flex;
+  justify-content: flex-end;
+  backdrop-filter: blur(2px);
+}
+.ai-drawer {
+  width: min(420px, 100vw);
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 18px 0 0 18px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.24);
+}
+@media (max-width: 900px) {
+  .ai-fab {
+    bottom: 76px;
+    right: 14px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+  }
+  .ai-drawer {
+    width: 100vw;
+    height: 82vh;
+    margin-top: auto;
+    border-radius: 18px 18px 0 0;
+  }
+}

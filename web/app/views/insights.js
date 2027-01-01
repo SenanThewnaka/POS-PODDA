@@ -1,7 +1,8 @@
 import { getFirestoreModule, getDocsOfflineFirst } from '../firebase.js';
 import { esc } from '../validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101i';
-import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101i';
+import { analyzeShopData } from '../ai_insights.js?v=20270101k';
+import { askShopAiHybrid } from '../ai_copilot.js?v=20270101k';
+import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101k';
 
 function lkr(n) {
   return 'LKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
@@ -319,11 +320,12 @@ export async function renderInsights(container, { profile, isPro = true, navigat
     renderChatMessages();
     renderTabContent();
 
-    function submitQuestion(qText) {
+    async function submitQuestion(qText) {
       const clean = String(qText || '').trim();
       if (!clean || !currentAnalysis) return;
       chatHistory.push({ role: 'user', text: clean });
-      const resp = answerShopQuestion(clean, currentAnalysis, { shopName, lang });
+      renderChatMessages();
+      const resp = await askShopAiHybrid(clean, currentAnalysis, { shopName, lang });
       chatHistory.push({ role: 'ai', ...resp });
       renderChatMessages();
     }

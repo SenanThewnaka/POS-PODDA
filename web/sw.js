@@ -1,4 +1,4 @@
-const V = '20270101i';
+const V = '20270101k';
 const CACHE_NAME = `pospodda-shell-v${V}`;
 const CDN_CACHE = 'pospodda-cdn-v11.1.0';
 
@@ -14,6 +14,7 @@ const APP_SHELL = [
   `/app/pnl_accounting.js?v=${V}`,
   `/app/lankaqr.js?v=${V}`,
   `/app/ai_insights.js?v=${V}`,
+  `/app/ai_copilot.js?v=${V}`,
   `/app/i18n.js?v=${V}`,
   `/app/i18n_phrases.js?v=${V}`,
   `/app/shift_guard.js?v=${V}`,

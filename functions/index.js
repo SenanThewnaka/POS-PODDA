@@ -5,6 +5,7 @@ const { getApps, initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const payhereMerchantSecret = defineSecret("PAYHERE_MERCHANT_SECRET");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
 if (!getApps().length) initializeApp();
 const db = getFirestore();
@@ -498,6 +499,132 @@ exports.verifyPaymentSession = onCall({ cors: true }, async (request) => {
     status: cData.status || "pending",
   };
 });
+
+const AI_DAILY_LIMIT = 60;
+const ALLOWED_AI_ROUTES = new Set(["overview", "pos", "credit", "shifts", "inventory", "services", "grn", "reports", "insights", "settings", "plans"]);
+
+/**
+ * Callable Function: askShopAI
+ * Server-side Gemini 2.5 Flash copilot for POS Podda Pro (English, Sinhala, Tamil, Singlish, Tanglish).
+ * Grounded strictly on the compact shop summary JSON sent by the client to avoid hallucinations and keep cost minimal.
+ */
+exports.askShopAI = onCall(
+  { cors: true, secrets: [geminiApiKey] },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in to use Smart AI.");
+    }
+
+    const uid = request.auth.uid;
+    const userSnap = await db.collection("users").doc(uid).get();
+    if (!userSnap.exists) {
+      throw new HttpsError("permission-denied", "User profile not found.");
+    }
+    const callerData = userSnap.data() || {};
+    const shopId = typeof callerData.shopId === "string" && callerData.shopId ? callerData.shopId : uid;
+
+    // Check Pro/Trial subscription on the shop owner document
+    const ownerSnap = shopId === uid ? userSnap : await db.collection("users").doc(shopId).get();
+    const ownerData = ownerSnap.exists ? (ownerSnap.data() || {}) : {};
+    const plan = String(ownerData.plan || ownerData.currentPlan || "trial").toLowerCase();
+    const status = String(ownerData.subscriptionStatus || "active").toLowerCase();
+    const isLifetime = String(ownerData.billingCycle || "").toLowerCase() === "lifetime";
+    const expDate = ownerData.expiryDate && typeof ownerData.expiryDate.toDate === "function" ? ownerData.expiryDate.toDate() : null;
+    const isExpired = status === "expired" || status === "inactive" || (!isLifetime && expDate && expDate < new Date());
+    if (!(plan === "pro" || plan === "trial") || isExpired) {
+      throw new HttpsError("permission-denied", "Smart AI Copilot is a POS Podda Pro feature.");
+    }
+
+    const { question, summary, lang, shopName } = request.data || {};
+    const cleanQ = String(question || "").trim().slice(0, 400);
+    if (!cleanQ) {
+      throw new HttpsError("invalid-argument", "Question is required.");
+    }
+
+    const apiKey = (geminiApiKey.value() || process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+      throw new HttpsError("failed-precondition", "GEMINI_API_KEY is not configured.");
+    }
+
+    // Per-shop daily usage cap (server-enforced)
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const usageRef = db.collection("shops").doc(shopId).collection("system").doc("ai_usage");
+    const allowed = await db.runTransaction(async (tx) => {
+      const uSnap = await tx.get(usageRef);
+      const u = uSnap.exists ? (uSnap.data() || {}) : {};
+      const count = u.date === todayKey ? Number(u.count || 0) : 0;
+      if (count >= AI_DAILY_LIMIT) return false;
+      tx.set(usageRef, { date: todayKey, count: count + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return true;
+    });
+    if (!allowed) {
+      throw new HttpsError("resource-exhausted", `Daily AI limit (${AI_DAILY_LIMIT} questions) reached for today.`);
+    }
+
+    // Trim summary payload to bounded safe JSON
+    const safeSummary = summary && typeof summary === "object" ? JSON.stringify(summary).slice(0, 12000) : "{}";
+    const safeShop = String(shopName || ownerData.shopName || "the shop").slice(0, 80);
+    const uiLang = lang === "si" ? "Sinhala" : (lang === "ta" ? "Tamil" : "English");
+
+    const systemPrompt = [
+      `You are the Smart AI business assistant inside POS Podda, a Sri Lankan POS app for "${safeShop}".`,
+      `Understand and reply naturally in the SAME language and script the user used: English, Sinhala (සිංහල), Tamil (தமிழ்), Singlish (Sinhala in English letters like "ada kochchara labada"), or Tanglish (Tamil in English letters like "innaiku sale evvalavu"). If unclear, reply in ${uiLang}.`,
+      `Use ONLY the numbers in the provided shop_data JSON. NEVER invent prices, names, or totals. Currency is LKR.`,
+      `Keep answers concise, practical, and friendly for a busy shop owner.`,
+      `Return ONLY valid JSON with this exact shape: {"title": string, "answer": string, "bullets": string[], "copyText": string|null, "action": {"label": string, "route": "overview"|"pos"|"credit"|"shifts"|"inventory"|"services"|"grn"|"reports"|"insights"|"settings"|"plans"}|null}.`,
+      `If the user asks for a WhatsApp/SMS credit reminder, put the ready-to-send message in "copyText" and set action to {"label":"Open Naya Potha","route":"credit"}.`,
+    ].join("\n");
+
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(geminiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: `shop_data:\n${safeSummary}\n\nquestion:\n${cleanQ}` }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.25,
+          maxOutputTokens: 700,
+          responseMimeType: "application/json",
+        },
+      }),
+    });
+
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => "");
+      console.error("Gemini API error:", resp.status, errTxt.slice(0, 300));
+      throw new HttpsError("internal", "AI service is temporarily unavailable.");
+    }
+
+    const data = await resp.json().catch(() => ({}));
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    let parsed = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = { title: `${safeShop} AI`, answer: rawText.trim() || "I couldn't formulate an answer. Please try again.", bullets: [], copyText: null, action: null };
+    }
+
+    const rawAction = parsed?.action;
+    const safeAction = rawAction && typeof rawAction.route === "string" && ALLOWED_AI_ROUTES.has(rawAction.route)
+      ? { label: String(rawAction.label || "Open").slice(0, 40), route: rawAction.route }
+      : null;
+
+    return {
+      source: "gemini",
+      title: String(parsed?.title || "Smart AI").slice(0, 100),
+      answer: String(parsed?.answer || "").slice(0, 1200),
+      bullets: Array.isArray(parsed?.bullets) ? parsed.bullets.slice(0, 8).map((b) => String(b).slice(0, 220)) : [],
+      copyText: parsed?.copyText ? String(parsed.copyText).slice(0, 1000) : null,
+      action: safeAction,
+    };
+  }
+);
 
 // Export pure helpers for unit testing
 exports._payhereHelpers = {
