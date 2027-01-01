@@ -1,9 +1,9 @@
 // Global Floating "Ask AI" Copilot Pill + Page-Aware Action Drawer (Gemini 3.5 Flash-Lite + Offline Fallback)
 import { getFirestoreModule, getFunctionsModule, getDocsOfflineFirst } from './firebase.js';
 import { esc } from './validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from './ai_insights.js?v=20270101n';
-import { executeAiAction, formatActionSummary } from './ai_actions.js?v=20270101n';
-import { getLang } from './i18n.js?v=20270101n';
+import { analyzeShopData, answerShopQuestion } from './ai_insights.js?v=20270101o';
+import { executeAiAction, formatActionSummary } from './ai_actions.js?v=20270101o';
+import { getLang } from './i18n.js?v=20270101o';
 
 const MIC_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
 const STOP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';

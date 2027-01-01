@@ -1,5 +1,5 @@
 // POS Podda sharing, WhatsApp, SMS, pure-JS PDF 1.4 generator, and CSV export
-import { getLang } from './i18n.js?v=20270101n';
+import { getLang } from './i18n.js?v=20270101o';
 
 function toast(msg, isErr = false) {
   if (typeof window !== 'undefined' && typeof window.showAppToast === 'function') {

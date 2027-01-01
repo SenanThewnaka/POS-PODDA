@@ -1,8 +1,12 @@
 import { getFirestoreModule, getDocsOfflineFirst } from '../firebase.js';
 import { esc } from '../validation.js?v=20261224c';
-import { analyzeShopData } from '../ai_insights.js?v=20270101n';
-import { askShopAiHybrid } from '../ai_copilot.js?v=20270101n';
-import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101n';
+import { analyzeShopData } from '../ai_insights.js?v=20270101o';
+import { askShopAiHybrid } from '../ai_copilot.js?v=20270101o';
+import { executeAiAction, formatActionSummary } from '../ai_actions.js?v=20270101o';
+import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101o';
+
+const MIC_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+const STOP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
 
 function lkr(n) {
   return 'LKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
@@ -106,20 +110,65 @@ export async function renderInsights(container, { profile, isPro = true, navigat
       if (m.role === 'user') {
         return `<div style="align-self:flex-end;max-width:85%;background:var(--brand-cerulean,#2C6B8A);color:#fff;padding:9px 14px;border-radius:14px 14px 4px 14px;font-size:13px;font-weight:600;">${esc(m.text)}</div>`;
       }
+      const prop = m.proposedAction && !m.actionStatus ? m.proposedAction : null;
+      const propRows = prop ? formatActionSummary(prop) : [];
       return `
         <div style="align-self:flex-start;max-width:94%;background:var(--bg-deep);padding:12px 14px;border-radius:14px 14px 14px 4px;font-size:13px;border:1px solid var(--border-subtle);">
           ${m.title ? `<div style="font-weight:700;color:var(--brand-cerulean);margin-bottom:4px;">${esc(m.title)}</div>` : ''}
           <div style="line-height:1.5;">${esc(m.answer)}</div>
           ${m.bullets && m.bullets.length ? `<ul style="margin:8px 0 0;padding-left:18px;display:grid;gap:4px;">${m.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+          ${prop ? `
+            <div style="margin-top:8px;padding:10px;border-radius:10px;background:var(--bg-surface,#fff);border:1px solid var(--border-medium);">
+              <div style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--brand-cerulean);margin-bottom:6px;">CONFIRM ACTION: ${esc(prop.type.replace(/_/g, ' ').toUpperCase())}</div>
+              <div style="display:grid;gap:3px;font-size:12px;margin-bottom:8px;">
+                ${propRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--text-muted);">${esc(k)}</span><strong>${esc(v)}</strong></div>`).join('')}
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <button type="button" class="btn btn-primary js-ai-confirm" data-idx="${i}" style="padding:7px 10px;font-size:12px;">${esc(prop.label || 'Confirm & Apply')}</button>
+                <button type="button" class="btn btn-ghost js-ai-cancel" data-idx="${i}" style="padding:7px 10px;font-size:12px;">Cancel</button>
+              </div>
+            </div>
+          ` : ''}
+          ${m.actionStatus ? `<div class="${m.actionOk ? 'pill-badge pill-badge--ok' : 'pill-badge pill-badge--warn'}" style="margin-top:8px;font-size:11px;">${esc(m.actionStatus)}</div>` : ''}
           ${m.copyText ? `
             <pre style="margin:8px 0 6px;padding:10px;border-radius:8px;background:var(--bg-surface,#fff);border:1px solid var(--border-subtle);white-space:pre-wrap;font-family:inherit;font-size:12.5px;">${esc(m.copyText)}</pre>
             <button type="button" class="btn btn-soft js-ai-copy" data-idx="${i}" style="padding:5px 10px;font-size:11.5px;">${esc(t('ai.copyBtn', lang))}</button>
           ` : ''}
+          ${m.action ? `<button type="button" class="btn btn-primary js-ai-go" data-r="${esc(m.action.route)}" style="margin-top:6px;padding:5px 10px;font-size:11.5px;">${esc(m.action.label)}</button>` : ''}
         </div>
       `;
     }).join('');
     box.scrollTop = box.scrollHeight;
 
+    box.querySelectorAll('.js-ai-confirm').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const msg = chatHistory[Number(btn.dataset.idx)];
+        if (!msg?.proposedAction) return;
+        btn.disabled = true;
+        btn.textContent = 'Applying...';
+        try {
+          const res = await executeAiAction(msg.proposedAction, { profile, navigate });
+          msg.actionStatus = res.message || 'Done.';
+          msg.actionOk = true;
+          if (window.showAppToast) window.showAppToast(msg.actionStatus);
+        } catch (err) {
+          msg.actionStatus = err?.message || 'Action failed.';
+          msg.actionOk = false;
+          if (window.showAppToast) window.showAppToast(msg.actionStatus, true);
+        }
+        renderChatMessages();
+      });
+    });
+    box.querySelectorAll('.js-ai-cancel').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const msg = chatHistory[Number(btn.dataset.idx)];
+        if (msg) { msg.actionStatus = 'Cancelled'; msg.actionOk = false; }
+        renderChatMessages();
+      });
+    });
+    box.querySelectorAll('.js-ai-go').forEach((btn) => {
+      btn.addEventListener('click', () => { if (navigate) navigate(btn.dataset.r); });
+    });
     box.querySelectorAll('.js-ai-copy').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const msg = chatHistory[Number(btn.dataset.idx)];
@@ -299,10 +348,12 @@ export async function renderInsights(container, { profile, isPro = true, navigat
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
             ${suggestions.map((s) => `<button type="button" class="btn btn-soft js-ai-sug" style="padding:4px 9px;font-size:11.5px;">${esc(s)}</button>`).join('')}
           </div>
-          <form id="ai-ask-form" style="display:flex;gap:8px;">
-            <input id="ai-ask-input" class="input" type="text" maxlength="160" placeholder="${esc(t('ai.askPlaceholder', lang))}" style="flex:1;">
+          <form id="ai-ask-form" style="display:flex;gap:8px;align-items:center;">
+            <button type="button" id="ai-mic-btn" class="btn btn-soft" aria-label="Voice input" title="Voice input" style="padding:10px;display:inline-flex;align-items:center;justify-content:center;">${MIC_SVG}</button>
+            <input id="ai-ask-input" class="input" type="text" maxlength="200" placeholder="${esc(t('ai.askPlaceholder', lang))}" style="flex:1;">
             <button type="submit" class="btn btn-primary" style="padding:10px 16px;">${esc(t('ai.askBtn', lang))}</button>
           </form>
+          <div id="ai-mic-status" style="font-size:11.5px;color:var(--text-muted);margin-top:6px;"></div>
         </section>
       </div>
 
@@ -323,9 +374,10 @@ export async function renderInsights(container, { profile, isPro = true, navigat
     async function submitQuestion(qText) {
       const clean = String(qText || '').trim();
       if (!clean || !currentAnalysis) return;
+      const historySnap = chatHistory.slice(-6);
       chatHistory.push({ role: 'user', text: clean });
       renderChatMessages();
-      const resp = await askShopAiHybrid(clean, currentAnalysis, { shopName, lang });
+      const resp = await askShopAiHybrid(clean, currentAnalysis, { shopName, lang, history: historySnap });
       chatHistory.push({ role: 'ai', ...resp });
       renderChatMessages();
     }
@@ -336,6 +388,70 @@ export async function renderInsights(container, { profile, isPro = true, navigat
 
     const askForm = bodyEl.querySelector('#ai-ask-form');
     const askIn = bodyEl.querySelector('#ai-ask-input');
+    const micBtn = bodyEl.querySelector('#ai-mic-btn');
+    const micStatus = bodyEl.querySelector('#ai-mic-status');
+    let activeRec = null;
+
+    if (micBtn) {
+      micBtn.addEventListener('click', async () => {
+        if (activeRec) { try { activeRec.stop(); } catch {} return; }
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          micStatus.textContent = 'Voice input is supported in Chrome, Edge, and Android Chrome.';
+          return;
+        }
+        if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+          try {
+            micStatus.textContent = 'Requesting microphone access...';
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach((tr) => tr.stop());
+          } catch (permErr) {
+            micStatus.textContent = 'Microphone blocked. Allow Microphone in browser site settings (click the icon next to the URL) and reload.';
+            return;
+          }
+        }
+        const rec = new SR();
+        rec.lang = lang === 'si' ? 'si-LK' : (lang === 'ta' ? 'ta-LK' : 'en-US');
+        rec.interimResults = true;
+        let finalText = '';
+        activeRec = rec;
+        micBtn.innerHTML = STOP_SVG;
+        micBtn.classList.add('btn-primary');
+        micBtn.classList.remove('btn-soft');
+        micStatus.textContent = 'Listening... speak now';
+        rec.onresult = (ev) => {
+          let interim = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const chunk = ev.results[i][0]?.transcript || '';
+            if (ev.results[i].isFinal) finalText += chunk;
+            else interim += chunk;
+          }
+          askIn.value = (finalText + interim).trim();
+        };
+        rec.onerror = (ev) => {
+          micStatus.textContent = ev?.error === 'no-speech' ? 'No speech detected. Try again.' : `Voice error: ${ev?.error || 'unavailable'}`;
+        };
+        rec.onend = () => {
+          activeRec = null;
+          micBtn.innerHTML = MIC_SVG;
+          micBtn.classList.remove('btn-primary');
+          micBtn.classList.add('btn-soft');
+          const spoken = (finalText || askIn.value || '').trim();
+          micStatus.textContent = '';
+          if (spoken) {
+            askIn.value = '';
+            submitQuestion(spoken);
+          }
+        };
+        try { rec.start(); } catch (err) {
+          activeRec = null;
+          micBtn.innerHTML = MIC_SVG;
+          micBtn.classList.remove('btn-primary');
+          micBtn.classList.add('btn-soft');
+          micStatus.textContent = 'Could not start microphone: ' + (err?.message || 'Permission required');
+        }
+      });
+    }
     askForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = askIn.value;
