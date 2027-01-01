@@ -1,5 +1,5 @@
 // POS Podda Trilingual i18n (English / සිංහල / தமிழ்)
-import { translatePhrase } from './i18n_phrases.js?v=20270101k';
+import { translatePhrase } from './i18n_phrases.js?v=20270101l';
 
 export const LANGS = [
   { code: 'en', label: 'EN', name: 'English' },

@@ -1,8 +1,21 @@
-// Global Floating "Ask AI" Copilot Pill + Page-Aware Slide-Over Drawer
+// Global Floating "Ask AI" Copilot Pill + Page-Aware Action Drawer (Gemini 3.5 Flash-Lite + Offline Fallback)
 import { getFirestoreModule, getFunctionsModule, getDocsOfflineFirst } from './firebase.js';
 import { esc } from './validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from './ai_insights.js?v=20270101k';
-import { getLang } from './i18n.js?v=20270101k';
+import { analyzeShopData, answerShopQuestion } from './ai_insights.js?v=20270101l';
+import { executeAiAction, formatActionSummary } from './ai_actions.js?v=20270101l';
+import { getLang } from './i18n.js?v=20270101l';
+
+const MIC_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+const STOP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+
+const CACHE_TTL_MS = 60000;
+let _cacheShopId = null;
+let _cacheAt = 0;
+let _cacheData = null;
+let _chatHistory = [];
+let _keyBound = false;
+let _toggleFn = null;
+let _activeRec = null;
 
 function compactSummary(a) {
   if (!a) return {};
@@ -38,12 +51,13 @@ function compactSummary(a) {
   };
 }
 
-export async function askShopAiHybrid(question, analysis, { shopName = 'POS Podda', lang = getLang() } = {}) {
+export async function askShopAiHybrid(question, analysis, { shopName = 'POS Podda', lang = getLang(), history = [] } = {}) {
   if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
     try {
       const { functions, httpsCallable } = await getFunctionsModule();
       const fn = httpsCallable(functions, 'askShopAI');
-      const res = await fn({ question, summary: compactSummary(analysis), lang, shopName });
+      const cleanHistory = history.slice(-6).map((h) => ({ role: h.role, text: h.text || h.answer || '' }));
+      const res = await fn({ question, summary: compactSummary(analysis), lang, shopName, history: cleanHistory });
       if (res?.data && res.data.answer) return res.data;
     } catch (err) {
       console.warn('[askShopAI] fallback to local engine:', err?.message || err);
@@ -52,25 +66,22 @@ export async function askShopAiHybrid(question, analysis, { shopName = 'POS Podd
   return answerShopQuestion(question, analysis, { shopName, lang });
 }
 
-const CACHE_TTL_MS = 60000;
-let _cacheShopId = null;
-let _cacheAt = 0;
-let _cacheData = null;
-let _chatHistory = [];
-let _keyBound = false;
-let _toggleFn = null;
-
 function getPageSuggestions(route, lang) {
   const map = {
     inventory: {
-      en: ["What's expiring soon?", 'What will run out soon?', 'Show dead stock'],
-      si: ['කල් ඉකුත් වෙන බඩු මොනවාද?', 'ළඟදීම ඉවර වෙන බඩු මොනවාද?', 'අලෙවි නොවන තොග'],
-      ta: ['காலாவதியாகும் பொருட்கள்?', 'விரைவில் தீரும் பொருட்கள்?', 'விற்காத சரக்கு']
+      en: ["What's expiring soon?", 'Add a new product', 'Show dead stock'],
+      si: ['කල් ඉකුත් වෙන බඩු මොනවාද?', 'අලුත් භාණ්ඩයක් එක් කරන්න', 'අලෙවි නොවන තොග'],
+      ta: ['காலாவதியாகும் பொருட்கள்?', 'புதிய பொருள் சேர்', 'விற்காத சரக்கு']
     },
     credit: {
-      en: ['Who owes me the most?', 'Draft Naya Potha reminder', 'Compare this week vs last week'],
-      si: ['වැඩිපුරම ණය කවුද?', 'ණය පොත මතක් කිරීමක් හදන්න', 'මේ සතිය vs ගිය සතිය'],
-      ta: ['அதிக கடன் யாரிடம்?', 'கடன் நினைவூட்டல் செய்தி', 'இந்த வாரம் vs கடந்த வாரம்']
+      en: ['Who owes me the most?', 'Draft Naya Potha reminder', 'Add a credit customer'],
+      si: ['වැඩිපුරම ණය කවුද?', 'ණය පොත මතක් කිරීමක් හදන්න', 'ණය පාරිභෝගිකයෙක් එක් කරන්න'],
+      ta: ['அதிக கடன் யாரிடம்?', 'கடன் நினைவூட்டல் செய்தி', 'கடன் வாடிக்கையாளர் சேர்']
+    },
+    settings: {
+      en: ['Change printer to 58mm', 'Change my shop name', 'Turn off auto-print'],
+      si: ['ප්‍රින්ටරය 58mm කරන්න', 'සාප්පුවේ නම වෙනස් කරන්න', 'ස්වයංක්‍රීය මුද්‍රණය නවත්වන්න'],
+      ta: ['பிரிண்டரை 58mm ஆக மாற்று', 'கடை பெயரை மாற்று', 'ஆட்டோ பிரிண்ட் நிறுத்து']
     },
     pos: {
       en: ['Compare this week vs last week', 'Top 5 profitable items', 'What will run out soon?'],
@@ -78,26 +89,21 @@ function getPageSuggestions(route, lang) {
       ta: ['இந்த வாரம் vs கடந்த வாரம்', 'அதிக லாபம் 5 பொருட்கள்', 'விரைவில் தீரும் பொருட்கள்?']
     },
     reports: {
-      en: ['Where did my money go?', 'Top 5 profitable items', 'Compare this week vs last week'],
-      si: ['වියදම් විශ්ලේෂණය', 'වැඩිම ලාභ භාණ්ඩ 5', 'මේ සතිය vs ගිය සතිය'],
-      ta: ['செலவு பகுப்பாய்வு', 'அதிக லாபம் 5 பொருட்கள்', 'இந்த வாரம் vs கடந்த வாரம்']
-    },
-    grn: {
-      en: ['What will run out soon?', "What's expiring soon?", 'Show dead stock'],
-      si: ['ළඟදීම ඉවර වෙන බඩු මොනවාද?', 'කල් ඉකුත් වෙන බඩු මොනවාද?', 'අලෙවි නොවන තොග'],
-      ta: ['விரைவில் தீரும் பொருட்கள்?', 'காலாவதியாகும் பொருட்கள்?', 'விற்காத சரக்கு']
+      en: ['Where did my money go?', 'Add a shop expense', 'Compare this week vs last week'],
+      si: ['වියදම් විශ්ලේෂණය', 'වියදමක් එක් කරන්න', 'මේ සතිය vs ගිය සතිය'],
+      ta: ['செலவு பகுப்பாய்வு', 'செலவு சேர்', 'இந்த வாரம் vs கடந்த வாரம்']
     },
     default: {
-      en: ['Compare this week vs last week', 'What will run out soon?', 'Who owes me the most?', "What's expiring soon?"],
-      si: ['මේ සතිය vs ගිය සතිය', 'ළඟදීම ඉවර වෙන බඩු මොනවාද?', 'වැඩිපුරම ණය කවුද?'],
-      ta: ['இந்த வாரம் vs கடந்த வாரம்', 'விரைவில் தீரும் பொருட்கள்?', 'அதிக கடன் யாரிடம்?']
+      en: ['Compare this week vs last week', 'What will run out soon?', 'Add a new product', 'Change printer to 58mm'],
+      si: ['මේ සතිය vs ගිය සතිය', 'ළඟදීම ඉවර වෙන බඩු මොනවාද?', 'අලුත් භාණ්ඩයක් එක් කරන්න'],
+      ta: ['இந்த வாரம் vs கடந்த வாரம்', 'விரைவில் தீரும் பொருட்கள்?', 'புதிய பொருள் சேர்']
     }
   };
   const set = map[route] || map.default;
   return set[lang] || set.en;
 }
 
-export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigate }) {
+export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigate, onRefreshProfile }) {
   ['ai-fab-btn', 'ai-drawer-host'].forEach((id) => {
     const old = document.getElementById(id);
     if (old) old.remove();
@@ -148,7 +154,15 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
     return _cacheData;
   }
 
+  function stopMic() {
+    if (_activeRec) {
+      try { _activeRec.stop(); } catch {}
+      _activeRec = null;
+    }
+  }
+
   function closeDrawer() {
+    stopMic();
     isOpen = false;
     host.innerHTML = '';
   }
@@ -160,11 +174,26 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
       if (m.role === 'user') {
         return `<div style="align-self:flex-end;max-width:85%;background:var(--brand-cerulean,#2C6B8A);color:#fff;padding:8px 12px;border-radius:14px 14px 4px 14px;font-size:13px;font-weight:600;">${esc(m.text)}</div>`;
       }
+      const prop = m.proposedAction && !m.actionStatus ? m.proposedAction : null;
+      const propRows = prop ? formatActionSummary(prop) : [];
       return `
         <div style="align-self:flex-start;max-width:95%;background:var(--bg-deep);padding:10px 12px;border-radius:14px 14px 14px 4px;font-size:12.5px;border:1px solid var(--border-subtle);">
           ${m.title ? `<div style="font-weight:700;color:var(--brand-cerulean);margin-bottom:3px;">${esc(m.title)}</div>` : ''}
           <div style="line-height:1.45;">${esc(m.answer)}</div>
           ${m.bullets && m.bullets.length ? `<ul style="margin:6px 0 0;padding-left:16px;display:grid;gap:3px;">${m.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+          ${prop ? `
+            <div style="margin-top:8px;padding:10px;border-radius:10px;background:var(--bg-surface,#fff);border:1px solid var(--border-medium);">
+              <div style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--brand-cerulean);margin-bottom:6px;">CONFIRM ACTION: ${esc(prop.type.replace(/_/g, ' ').toUpperCase())}</div>
+              <div style="display:grid;gap:3px;font-size:12px;margin-bottom:8px;">
+                ${propRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--text-muted);">${esc(k)}</span><strong>${esc(v)}</strong></div>`).join('')}
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <button type="button" class="btn btn-primary js-aic-confirm" data-i="${i}" style="padding:7px 10px;font-size:12px;">${esc(prop.label || 'Confirm & Apply')}</button>
+                <button type="button" class="btn btn-ghost js-aic-cancel" data-i="${i}" style="padding:7px 10px;font-size:12px;">Cancel</button>
+              </div>
+            </div>
+          ` : ''}
+          ${m.actionStatus ? `<div class="${m.actionOk ? 'pill-badge pill-badge--ok' : 'pill-badge pill-badge--warn'}" style="margin-top:8px;font-size:11px;">${esc(m.actionStatus)}</div>` : ''}
           ${m.copyText ? `<pre style="margin:6px 0;padding:8px;border-radius:8px;background:var(--bg-surface,#fff);border:1px solid var(--border-subtle);white-space:pre-wrap;font-family:inherit;font-size:12px;">${esc(m.copyText)}</pre>` : ''}
           ${(m.copyText || m.action) ? `
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
@@ -177,6 +206,37 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
     }).join('');
     log.scrollTop = log.scrollHeight;
 
+    log.querySelectorAll('.js-aic-confirm').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const idx = Number(b.dataset.i);
+        const msg = _chatHistory[idx];
+        if (!msg?.proposedAction) return;
+        b.disabled = true;
+        b.textContent = 'Applying...';
+        try {
+          const res = await executeAiAction(msg.proposedAction, { profile, navigate, onRefreshProfile });
+          msg.actionStatus = res.message || 'Done.';
+          msg.actionOk = true;
+          _cacheAt = 0; // invalidate summary cache so next question sees fresh data
+          if (window.showAppToast) window.showAppToast(msg.actionStatus);
+        } catch (err) {
+          msg.actionStatus = err?.message || 'Action failed.';
+          msg.actionOk = false;
+          if (window.showAppToast) window.showAppToast(msg.actionStatus, true);
+        }
+        renderChatLog();
+      });
+    });
+    log.querySelectorAll('.js-aic-cancel').forEach((b) => {
+      b.addEventListener('click', () => {
+        const msg = _chatHistory[Number(b.dataset.i)];
+        if (msg) {
+          msg.actionStatus = 'Cancelled';
+          msg.actionOk = false;
+        }
+        renderChatLog();
+      });
+    });
     log.querySelectorAll('.js-aic-copy').forEach((b) => {
       b.addEventListener('click', async () => {
         const msg = _chatHistory[Number(b.dataset.i)];
@@ -210,8 +270,8 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
             <div style="text-align:center;padding:24px 8px;">
               <img src="assets/3d/analytics-chart.png" alt="Pro" style="width:68px;height:68px;object-fit:contain;margin-bottom:10px;">
               <span class="pill-badge">POS PODDA PRO</span>
-              <h3 style="font-family:var(--font-display);margin:10px 0 8px;">Ask Your Shop Anywhere</h3>
-              <p style="font-size:13px;color:var(--text-muted);line-height:1.55;margin:0 0 18px;">Get instant answers on profit, restock forecasts, expiring items, dead stock, and bilingual Naya Potha reminders from any screen.</p>
+              <h3 style="font-family:var(--font-display);margin:10px 0 8px;">Ask &amp; Control Your Shop Anywhere</h3>
+              <p style="font-size:13px;color:var(--text-muted);line-height:1.55;margin:0 0 18px;">Add products, update stock, change printer or shop settings, add employees, and get live business insights in English, Sinhala, Tamil, Singlish, and Tanglish.</p>
               <button type="button" id="aic-upg" class="btn btn-primary" style="width:100%;">Upgrade to Pro</button>
             </div>
           </aside>
@@ -224,7 +284,6 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
     }
 
     const sugs = getPageSuggestions(route, lang);
-    const hasSpeech = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
 
     host.innerHTML = `
       <div class="ai-drawer-backdrop" id="aic-bd">
@@ -248,8 +307,8 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
           </div>
 
           <form id="aic-form" style="display:flex;gap:6px;align-items:center;">
-            ${hasSpeech ? `<button type="button" id="aic-mic" class="btn btn-soft" title="Voice Input" style="padding:9px 10px;font-size:13px;">🎤</button>` : ''}
-            <input id="aic-input" class="input" type="text" maxlength="160" placeholder="Ask anything... (EN / සිං / தமி)" style="flex:1;">
+            <button type="button" id="aic-mic" class="btn btn-soft" aria-label="Voice input" title="Voice input" style="padding:9px;display:inline-flex;align-items:center;justify-content:center;">${MIC_SVG}</button>
+            <input id="aic-input" class="input" type="text" maxlength="200" placeholder="Ask or command... (EN / සිං / தமி)" style="flex:1;">
             <button type="submit" class="btn btn-primary" style="padding:9px 14px;">Ask</button>
           </form>
         </aside>
@@ -268,8 +327,8 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
         _chatHistory.push({
           role: 'ai',
           title: `Health Score: ${analysis.score}/100`,
-          answer: analysis.briefBullets[0] || 'Ask me about sales, stock, credit, or expiring items.',
-          bullets: analysis.briefBullets.slice(1, 3),
+          answer: 'Ask any question or tell me to add products, update stock, add expenses, change shop/printer settings, or add employees. I will always ask for missing details and confirm before making changes.',
+          bullets: [],
           copyText: null,
           action: { label: 'Open Full Smart AI', route: 'insights' }
         });
@@ -279,14 +338,17 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
       statusEl.textContent = 'Could not load data: ' + (err?.message || 'Error');
     }
 
+    const inp = host.querySelector('#aic-input');
+
     async function ask(text) {
       const q = String(text || '').trim();
       if (!q) return;
+      const historySnapshot = _chatHistory.slice(-6);
       _chatHistory.push({ role: 'user', text: q });
       renderChatLog();
       if (!analysis) analysis = await ensureAnalysis(false);
       statusEl.textContent = 'Thinking...';
-      const reply = await askShopAiHybrid(q, analysis, { shopName, lang: getLang() });
+      const reply = await askShopAiHybrid(q, analysis, { shopName, lang: getLang(), history: historySnapshot });
       statusEl.textContent = `Health Score: ${analysis.score}/100 (${analysis.grade}) · ${reply.source === 'gemini' ? 'Gemini AI' : 'Offline AI'}`;
       _chatHistory.push({ role: 'ai', ...reply });
       renderChatLog();
@@ -302,7 +364,6 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
       b.addEventListener('click', () => ask(b.textContent));
     });
 
-    const inp = host.querySelector('#aic-input');
     host.querySelector('#aic-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const val = inp.value;
@@ -313,20 +374,73 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
     const micBtn = host.querySelector('#aic-mic');
     if (micBtn) {
       micBtn.addEventListener('click', () => {
+        if (_activeRec) {
+          stopMic();
+          return;
+        }
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) return;
+        if (!SR) {
+          statusEl.textContent = 'Voice input is supported in Chrome, Edge, and Android Chrome.';
+          if (window.showAppToast) window.showAppToast('Voice input requires Chrome or Edge.', true);
+          return;
+        }
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+          statusEl.textContent = 'Voice input requires a secure HTTPS connection.';
+          return;
+        }
+
         const rec = new SR();
         const curL = getLang();
         rec.lang = curL === 'si' ? 'si-LK' : (curL === 'ta' ? 'ta-LK' : 'en-US');
-        rec.interimResults = false;
-        micBtn.textContent = '⏹';
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+        let finalTranscript = '';
+
+        _activeRec = rec;
+        micBtn.innerHTML = STOP_SVG;
+        micBtn.classList.add('btn-primary');
+        micBtn.classList.remove('btn-soft');
+        statusEl.textContent = 'Listening... speak now';
+
         rec.onresult = (ev) => {
-          const spoken = ev.results?.[0]?.[0]?.transcript || '';
-          if (spoken) ask(spoken);
+          let interim = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const t = ev.results[i][0]?.transcript || '';
+            if (ev.results[i].isFinal) finalTranscript += t;
+            else interim += t;
+          }
+          inp.value = (finalTranscript + interim).trim();
         };
-        rec.onend = () => { micBtn.textContent = '🎤'; };
-        rec.onerror = () => { micBtn.textContent = '🎤'; };
-        try { rec.start(); } catch { micBtn.textContent = '🎤'; }
+        rec.onerror = (ev) => {
+          const code = ev?.error || '';
+          const msg = code === 'not-allowed' || code === 'service-not-allowed'
+            ? 'Microphone permission denied. Allow mic access in browser settings.'
+            : (code === 'no-speech' ? 'No speech detected. Please try again.' : `Voice error: ${code || 'unavailable'}`);
+          statusEl.textContent = msg;
+          if (window.showAppToast) window.showAppToast(msg, true);
+        };
+        rec.onend = () => {
+          _activeRec = null;
+          micBtn.innerHTML = MIC_SVG;
+          micBtn.classList.remove('btn-primary');
+          micBtn.classList.add('btn-soft');
+          const spoken = (finalTranscript || inp.value || '').trim();
+          if (spoken) {
+            inp.value = '';
+            ask(spoken);
+          } else if (statusEl.textContent === 'Listening... speak now') {
+            statusEl.textContent = analysis ? `Health Score: ${analysis.score}/100 (${analysis.grade}) · Ready` : 'Ready';
+          }
+        };
+        try {
+          rec.start();
+        } catch (err) {
+          _activeRec = null;
+          micBtn.innerHTML = MIC_SVG;
+          micBtn.classList.remove('btn-primary');
+          micBtn.classList.add('btn-soft');
+          statusEl.textContent = 'Could not start microphone: ' + (err?.message || 'Permission required');
+        }
       });
     }
     setTimeout(() => { try { inp.focus(); } catch {} }, 60);

@@ -502,6 +502,11 @@ exports.verifyPaymentSession = onCall({ cors: true }, async (request) => {
 
 const AI_DAILY_LIMIT = 60;
 const ALLOWED_AI_ROUTES = new Set(["overview", "pos", "credit", "shifts", "inventory", "services", "grn", "reports", "insights", "settings", "plans"]);
+const ALLOWED_AI_ACTIONS = new Set([
+  "add_product", "update_stock", "update_product", "add_service",
+  "add_expense", "add_customer", "settle_credit", "update_shop_settings",
+  "update_printer_settings", "add_supplier", "add_employee", "navigate",
+]);
 
 /**
  * Callable Function: askShopAI
@@ -535,7 +540,7 @@ exports.askShopAI = onCall(
       throw new HttpsError("permission-denied", "Smart AI Copilot is a POS Podda Pro feature.");
     }
 
-    const { question, summary, lang, shopName } = request.data || {};
+    const { question, summary, lang, shopName, history } = request.data || {};
     const cleanQ = String(question || "").trim().slice(0, 400);
     if (!cleanQ) {
       throw new HttpsError("invalid-argument", "Question is required.");
@@ -567,13 +572,33 @@ exports.askShopAI = onCall(
     const uiLang = lang === "si" ? "Sinhala" : (lang === "ta" ? "Tamil" : "English");
 
     const systemPrompt = [
-      `You are the Smart AI business assistant inside POS Podda, a Sri Lankan POS app for "${safeShop}".`,
-      `Understand and reply naturally in the SAME language and script the user used: English, Sinhala (සිංහල), Tamil (தமிழ்), Singlish (Sinhala in English letters like "ada kochchara labada"), or Tanglish (Tamil in English letters like "innaiku sale evvalavu"). If unclear, reply in ${uiLang}.`,
-      `Use ONLY the numbers in the provided shop_data JSON. NEVER invent prices, names, or totals. Currency is LKR.`,
-      `Keep answers concise, practical, and friendly for a busy shop owner.`,
-      `Return ONLY valid JSON with this exact shape: {"title": string, "answer": string, "bullets": string[], "copyText": string|null, "action": {"label": string, "route": "overview"|"pos"|"credit"|"shifts"|"inventory"|"services"|"grn"|"reports"|"insights"|"settings"|"plans"}|null}.`,
-      `If the user asks for a WhatsApp/SMS credit reminder, put the ready-to-send message in "copyText" and set action to {"label":"Open Naya Potha","route":"credit"}.`,
+      `You are the Smart AI action copilot inside POS Podda, a Sri Lankan POS app for "${safeShop}".`,
+      `Understand and reply naturally in the SAME language and script the user used: English, Sinhala, Tamil, Singlish (e.g. "ada kochchara labada"), or Tanglish (e.g. "innaiku sale evvalavu"). If unclear, reply in ${uiLang}.`,
+      `NEVER use emojis anywhere in your response.`,
+      `Use ONLY the numbers in shop_data JSON. NEVER invent prices, names, or totals. Currency is LKR.`,
+      `You can PERFORM real actions in POS Podda by returning "proposedAction". NEVER return "proposedAction" until you have ALL REQUIRED fields from the user! If ANY required field is missing, set "proposedAction": null and politely ask for the missing details.`,
+      `Supported proposedAction types and REQUIRED params:`,
+      `- add_product: REQUIRED name, sellingPrice, costPrice, currentStock. Optional: stockType ("unit"|"weight"), baseUnit ("pcs"|"kg"|"L"), lowStockThreshold, barcode, expiryDate ("YYYY-MM-DD").`,
+      `- update_stock: REQUIRED productName, deltaQty (positive to add, negative to reduce). Optional: costPrice, sellingPrice, expiryDate.`,
+      `- update_product: REQUIRED productName, plus at least one of sellingPrice, costPrice, lowStockThreshold, expiryDate.`,
+      `- add_service: REQUIRED name, sellingPrice (or isVariablePrice:true). Optional: costPrice.`,
+      `- add_expense: REQUIRED title, amount, category ("Rent"|"Utilities"|"Salaries"|"Transport"|"Packaging"|"Maintenance"|"Marketing"|"Other").`,
+      `- add_customer: REQUIRED name. Optional: mobile, openingBalance.`,
+      `- settle_credit: REQUIRED customerName, amount.`,
+      `- update_shop_settings: at least one of shopName, shopAddress, shopMobile, invoiceFooterMessage, isVatRegistered, vatNumber, vatPercentage.`,
+      `- update_printer_settings: at least one of paper ("thermal80"|"thermal58"|"a4"), mode ("direct"|"browser"), auto (boolean), drawer (boolean), printLogo (boolean), narrow80 (boolean), marginMm (0|2|4|6).`,
+      `- add_supplier: REQUIRED companyName. Optional: contactName, phone.`,
+      `- add_employee: REQUIRED name, username, password (min 6 chars). Optional: role ("cashier"|"manager"|"stock keeper").`,
+      `- navigate: REQUIRED route.`,
+      `Return ONLY valid JSON: {"title": string, "answer": string, "bullets": string[], "copyText": string|null, "action": {"label": string, "route": string}|null, "proposedAction": {"type": string, "label": string, "params": object}|null}.`,
     ].join("\n");
+
+    const recentTurns = Array.isArray(history)
+      ? history.slice(-6).map((h) => ({
+          role: h.role === "user" ? "user" : "model",
+          parts: [{ text: String(h.text || h.answer || "").slice(0, 400) }],
+        }))
+      : [];
 
     const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
     const resp = await fetch(geminiUrl, {
@@ -582,14 +607,15 @@ exports.askShopAI = onCall(
       body: JSON.stringify({
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents: [
+          ...recentTurns,
           {
             role: "user",
             parts: [{ text: `shop_data:\n${safeSummary}\n\nquestion:\n${cleanQ}` }],
           },
         ],
         generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 700,
+          temperature: 0.2,
+          maxOutputTokens: 800,
           responseMimeType: "application/json",
         },
       }),
@@ -615,6 +641,11 @@ exports.askShopAI = onCall(
       ? { label: String(rawAction.label || "Open").slice(0, 40), route: rawAction.route }
       : null;
 
+    const rawProp = parsed?.proposedAction;
+    const safeProposed = rawProp && typeof rawProp.type === "string" && ALLOWED_AI_ACTIONS.has(rawProp.type) && rawProp.params && typeof rawProp.params === "object"
+      ? { type: rawProp.type, label: String(rawProp.label || "Confirm & Apply").slice(0, 50), params: rawProp.params }
+      : null;
+
     return {
       source: "gemini",
       title: String(parsed?.title || "Smart AI").slice(0, 100),
@@ -622,6 +653,7 @@ exports.askShopAI = onCall(
       bullets: Array.isArray(parsed?.bullets) ? parsed.bullets.slice(0, 8).map((b) => String(b).slice(0, 220)) : [],
       copyText: parsed?.copyText ? String(parsed.copyText).slice(0, 1000) : null,
       action: safeAction,
+      proposedAction: safeProposed,
     };
   }
 );

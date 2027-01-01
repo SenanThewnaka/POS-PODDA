@@ -1,8 +1,8 @@
 import { getFirestoreModule, getDocsOfflineFirst } from '../firebase.js';
 import { esc } from '../validation.js?v=20261224c';
-import { analyzeShopData } from '../ai_insights.js?v=20270101k';
-import { askShopAiHybrid } from '../ai_copilot.js?v=20270101k';
-import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101k';
+import { analyzeShopData } from '../ai_insights.js?v=20270101l';
+import { askShopAiHybrid } from '../ai_copilot.js?v=20270101l';
+import { LANGS, getLang, setLang, t, getAiSuggestions } from '../i18n.js?v=20270101l';
 
 function lkr(n) {
   return 'LKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
