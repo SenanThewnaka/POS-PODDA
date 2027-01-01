@@ -2,6 +2,7 @@ import { getAuthModule, getFirestoreModule, getDocOfflineFirst } from './firebas
 import { esc, validatePin } from './validation.js?v=20261224c';
 import { LANGS, getLang, setLang, t, applyDomTranslations } from './i18n.js?v=20270101o';
 import { mountFloatingCopilot } from './ai_copilot.js?v=20270101o';
+import { saveShopLogo } from './printing.js?v=20261224c';
 
 const root = document.documentElement;
 const appEl = document.getElementById('app');
@@ -53,7 +54,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20270101o';
+const V = '20270101p';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'insights', 'staff', 'settings', 'plans', 'profile', 'customer-display'];
@@ -715,12 +716,14 @@ async function refreshProfileAndBoot(uid) {
             expiryDate: o.expiryDate || data.expiryDate,
             lankaQrPayload: o.lankaQrPayload || null,
             lankaQrMerchantName: o.lankaQrMerchantName || null,
-            lankaQrImage: o.lankaQrImage || null
+            lankaQrImage: o.lankaQrImage || null,
+            shopLogo: o.shopLogo || null
           };
         }
       } catch {}
     }
     currentProfile = data;
+    saveShopLogo(data.shopLogo || '');
     renderAppShell(currentProfile);
     startPlusSessionLock(currentProfile);
     const hashRoute = (window.location.hash || '').replace('#', '');

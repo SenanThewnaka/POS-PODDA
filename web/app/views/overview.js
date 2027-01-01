@@ -185,7 +185,7 @@ export async function renderOverview(container, { profile, navigate }) {
     }
 
     const DISMISS_KEY = `pospodda_checklist_dismissed_v1_${shopId}`;
-    const hasPrintOrLogo = Boolean(localStorage.getItem('pospodda_logo_v1') || localStorage.getItem('pospodda_print_v1'));
+    const hasPrintOrLogo = Boolean(profile.shopLogo || localStorage.getItem('pospodda_logo_v1') || localStorage.getItem('pospodda_print_v1'));
     const steps = [
       { label: 'Add your first product or service', done: prodSnap.docs.length > 0, route: 'inventory' },
       { label: 'Open your first cash shift', done: anyShiftSnap.docs.length > 0, route: 'shifts' },

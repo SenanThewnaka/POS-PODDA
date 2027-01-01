@@ -31,6 +31,7 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
               <input id="st-print-logo" type="checkbox" ${getPrintSettings().printLogo ? 'checked' : ''} style="width:16px;height:16px;">
               <label for="st-print-logo" style="font-size:12.5px;font-weight:600;margin:0;">Print logo on receipt / invoice</label>
             </div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Compressed and synced to cloud for all devices &amp; cashiers.</div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;margin:8px 0 12px;">
             <input id="st-vat" type="checkbox" ${profile.isVatRegistered ? 'checked' : ''} style="width:18px;height:18px;">
@@ -424,8 +425,69 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
   const pvStage = container.querySelector('#pv-stage');
   let pvFmt = getPrintSettings().paper || 'thermal80';
 
+  const shopId = profile.shopId || profile.uid;
+
+  async function compressShopLogo(file) {
+    const dataSrc = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode the selected image.'));
+      el.src = dataSrc;
+    });
+
+    function renderCandidates(maxW, maxH, qualities) {
+      const scale = Math.min(1, maxW / Math.max(1, img.width), maxH / Math.max(1, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const out = [];
+
+      const webpCanvas = document.createElement('canvas');
+      webpCanvas.width = w;
+      webpCanvas.height = h;
+      webpCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      for (const q of qualities) {
+        const u = webpCanvas.toDataURL('image/webp', q);
+        if (u.startsWith('data:image/webp') && isSafeImageDataUrl(u)) out.push(u);
+      }
+
+      const jpgCanvas = document.createElement('canvas');
+      jpgCanvas.width = w;
+      jpgCanvas.height = h;
+      const jCtx = jpgCanvas.getContext('2d');
+      jCtx.fillStyle = '#FFFFFF';
+      jCtx.fillRect(0, 0, w, h);
+      jCtx.drawImage(img, 0, 0, w, h);
+      for (const q of qualities) {
+        const u = jpgCanvas.toDataURL('image/jpeg', q);
+        if (isSafeImageDataUrl(u)) out.push(u);
+      }
+      return out;
+    }
+
+    let candidates = renderCandidates(240, 120, [0.72, 0.55, 0.40]);
+    candidates.sort((a, b) => a.length - b.length);
+    let best = candidates[0] || '';
+    if (!best || best.length > 35000) {
+      const smaller = renderCandidates(180, 90, [0.50, 0.35]);
+      const combined = [...candidates, ...smaller].sort((a, b) => a.length - b.length);
+      best = combined[0] || '';
+    }
+    if (!best || best.length > 60000) {
+      throw new Error('Logo image is still too large after compression. Please try a simpler image.');
+    }
+    const comma = best.indexOf(',');
+    const sizeKb = (((best.length - comma - 1) * 0.75) / 1024).toFixed(1);
+    return { dataUrl: best, sizeKb };
+  }
+
   function syncLogoUi() {
-    const rawLogo = getShopLogo();
+    const rawLogo = profile.shopLogo || getShopLogo();
     const logo = isSafeImageDataUrl(rawLogo) ? rawLogo : '';
     logoThumb.src = logo || '';
     logoThumb.style.display = logo ? 'block' : 'none';
@@ -437,7 +499,7 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
     const addr = esc(aIn.value || '');
     const mob = mIn.value ? 'Tel: ' + esc(mIn.value) : '';
     const foot = esc(fIn.value || 'Thank you! Come again.');
-    const rawLogo = printLogoCb.checked ? getShopLogo() : '';
+    const rawLogo = printLogoCb.checked ? (profile.shopLogo || getShopLogo()) : '';
     const logo = isSafeImageDataUrl(rawLogo) ? rawLogo : '';
 
     container.querySelectorAll('.pv-tab').forEach((b) => {
@@ -492,16 +554,26 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
   });
 
   logoPick.addEventListener('click', () => logoFile.click());
-  logoClear.addEventListener('click', () => {
-    saveShopLogo('');
-    syncLogoUi();
-    syncPreview();
+  logoClear.addEventListener('click', async () => {
+    logoClear.disabled = true;
+    try {
+      await updateDoc(doc(db, 'users', shopId), { shopLogo: null });
+      profile.shopLogo = null;
+      saveShopLogo('');
+      syncLogoUi();
+      syncPreview();
+      if (window.showAppToast) window.showAppToast('Shop logo removed from cloud.');
+    } catch (err) {
+      if (window.showAppToast) window.showAppToast(err.message || 'Could not remove logo.', true);
+    } finally {
+      logoClear.disabled = false;
+    }
   });
   printLogoCb.addEventListener('change', () => {
     savePrintSettings({ printLogo: printLogoCb.checked });
     syncPreview();
   });
-  logoFile.addEventListener('change', () => {
+  logoFile.addEventListener('change', async () => {
     const file = logoFile.files && logoFile.files[0];
     if (!file) return;
     if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) {
@@ -509,27 +581,29 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
       logoFile.value = '';
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      if (window.showAppToast) window.showAppToast('Logo file must be smaller than 2 MB.', true);
+    if (file.size > 5 * 1024 * 1024) {
+      if (window.showAppToast) window.showAppToast('Logo file must be smaller than 5 MB.', true);
       logoFile.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, 280 / Math.max(1, img.width), 140 / Math.max(1, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.width * scale));
-        c.height = Math.max(1, Math.round(img.height * scale));
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        saveShopLogo(c.toDataURL('image/png'));
-        syncLogoUi();
-        syncPreview();
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    const prevLabel = logoPick.textContent;
+    logoPick.disabled = true;
+    logoPick.textContent = 'Uploading...';
+    try {
+      const { dataUrl, sizeKb } = await compressShopLogo(file);
+      await updateDoc(doc(db, 'users', shopId), { shopLogo: dataUrl });
+      profile.shopLogo = dataUrl;
+      saveShopLogo(dataUrl);
+      syncLogoUi();
+      syncPreview();
+      if (window.showAppToast) window.showAppToast(`Shop logo compressed (${sizeKb} KB) and saved to cloud.`);
+    } catch (err) {
+      if (window.showAppToast) window.showAppToast(err.message || 'Logo upload failed.', true);
+    } finally {
+      logoPick.disabled = false;
+      logoPick.textContent = prevLabel;
+      logoFile.value = '';
+    }
   });
 
   syncLogoUi();
