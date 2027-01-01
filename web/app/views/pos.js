@@ -1269,13 +1269,33 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
   }
   window.addEventListener('keydown', onKeyDown);
 
+  function addItemByName(productName, qty = 1) {
+    const target = String(productName || '').trim().toLowerCase();
+    if (!target) return { ok: false, error: 'Product name is required.' };
+    const prod = products.find((p) => String(p.name || '').trim().toLowerCase() === target)
+      || products.find((p) => String(p.name || '').trim().toLowerCase().includes(target));
+    if (!prod) return { ok: false, error: `Product "${productName}" not found.` };
+    const safeQty = Number(qty);
+    addStandardItem(prod, Number.isFinite(safeQty) && safeQty > 0 ? safeQty : 1);
+    return { ok: true, name: prod.name, qty: Number.isFinite(safeQty) && safeQty > 0 ? safeQty : 1, unit: prod.baseUnit || 'pcs' };
+  }
+  window.posAddItemByName = addItemByName;
+
   const q = query(collection(db, 'users', shopId, 'products'), where('isActive', '==', true));
   const unsub = onSnapshot(q, (snap) => {
     products = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderProducts();
+    if (window.__posPendingAdd) {
+      const req = window.__posPendingAdd;
+      window.__posPendingAdd = null;
+      const res = addItemByName(req.productName, req.qty);
+      if (window.showAppToast) {
+        window.showAppToast(res.ok ? `Added ${res.qty} ${res.unit} of ${res.name} to cart.` : res.error, !res.ok);
+      }
+    }
   }, (err) => {
     gridEl.innerHTML = `<div class="alert-err" style="grid-column:1/-1;">${esc(err.message || 'Error loading products')}</div>`;
   });
 
-  return () => { window.removeEventListener('keydown', onKeyDown); stopScanner(); unsub(); };
+  return () => { delete window.posAddItemByName; window.removeEventListener('keydown', onKeyDown); stopScanner(); unsub(); };
 }

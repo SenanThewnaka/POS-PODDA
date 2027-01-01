@@ -503,7 +503,7 @@ exports.verifyPaymentSession = onCall({ cors: true }, async (request) => {
 const AI_DAILY_LIMIT = 60;
 const ALLOWED_AI_ROUTES = new Set(["overview", "pos", "credit", "shifts", "inventory", "services", "grn", "reports", "insights", "settings", "plans"]);
 const ALLOWED_AI_ACTIONS = new Set([
-  "add_product", "update_stock", "update_product", "add_service",
+  "add_product", "add_to_cart", "update_stock", "update_product", "add_service",
   "add_expense", "add_customer", "settle_credit", "update_shop_settings",
   "update_printer_settings", "add_supplier", "add_employee", "navigate",
 ]);
@@ -578,6 +578,7 @@ exports.askShopAI = onCall(
       `Use ONLY the numbers in shop_data JSON. NEVER invent prices, names, or totals. Currency is LKR.`,
       `You can PERFORM real actions in POS Podda by returning "proposedAction". NEVER return "proposedAction" until you have ALL REQUIRED fields from the user! If ANY required field is missing, set "proposedAction": null and politely ask for the missing details.`,
       `Supported proposedAction types and REQUIRED params:`,
+      `- add_to_cart: REQUIRED productName, qty (number, default 1). Optional: unit. Automatically opens POS Counter if needed and adds the item to the live cart.`,
       `- add_product: REQUIRED name, sellingPrice, costPrice, currentStock. Optional: stockType ("unit"|"weight"), baseUnit ("pcs"|"kg"|"L"), lowStockThreshold, barcode, expiryDate ("YYYY-MM-DD").`,
       `- update_stock: REQUIRED productName, deltaQty (positive to add, negative to reduce). Optional: costPrice, sellingPrice, expiryDate.`,
       `- update_product: REQUIRED productName, plus at least one of sellingPrice, costPrice, lowStockThreshold, expiryDate.`,

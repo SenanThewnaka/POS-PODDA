@@ -1,7 +1,7 @@
 import { getAuthModule, getFirestoreModule, getDocOfflineFirst } from './firebase.js';
 import { esc, validatePin } from './validation.js?v=20261224c';
-import { LANGS, getLang, setLang, t, applyDomTranslations } from './i18n.js?v=20270101l';
-import { mountFloatingCopilot } from './ai_copilot.js?v=20270101l';
+import { LANGS, getLang, setLang, t, applyDomTranslations } from './i18n.js?v=20270101n';
+import { mountFloatingCopilot } from './ai_copilot.js?v=20270101n';
 
 const root = document.documentElement;
 const appEl = document.getElementById('app');
@@ -53,7 +53,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20270101l';
+const V = '20270101n';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'insights', 'staff', 'settings', 'plans', 'profile', 'customer-display'];

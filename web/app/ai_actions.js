@@ -5,6 +5,7 @@ import { validateText, validatePhone, validateVatNumber } from './validation.js?
 
 export const ALLOWED_ACTION_TYPES = new Set([
   'add_product',
+  'add_to_cart',
   'update_stock',
   'update_product',
   'add_service',
@@ -22,6 +23,11 @@ export function formatActionSummary(action) {
   if (!action || !action.type) return [];
   const p = action.params || {};
   switch (action.type) {
+    case 'add_to_cart':
+      return [
+        ['Product', p.productName],
+        ['Quantity', `${p.qty || 1}${p.unit ? ' ' + p.unit : ''}`]
+      ];
     case 'add_product':
       return [
         ['Product', p.name],
@@ -106,6 +112,22 @@ export async function executeAiAction(action, { profile, navigate, onRefreshProf
   if (action.type === 'navigate') {
     if (navigate && p.route) navigate(p.route);
     return { message: `Opened ${p.route}.` };
+  }
+
+  if (action.type === 'add_to_cart') {
+    const qty = Number(p.qty || 1);
+    const productName = String(p.productName || '').trim();
+    if (!productName) throw new Error('Product name is required.');
+    if (typeof window !== 'undefined' && typeof window.posAddItemByName === 'function') {
+      const res = window.posAddItemByName(productName, qty);
+      if (!res.ok) throw new Error(res.error);
+      return { message: `Added ${res.qty} ${res.unit} of "${res.name}" to cart.` };
+    }
+    if (typeof window !== 'undefined') {
+      window.__posPendingAdd = { productName, qty };
+    }
+    if (navigate) navigate('pos');
+    return { message: `Opening POS Counter and adding ${qty} of "${productName}" to cart...` };
   }
 
   if (action.type === 'update_printer_settings') {

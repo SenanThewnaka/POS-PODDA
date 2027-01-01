@@ -1,9 +1,9 @@
 // Global Floating "Ask AI" Copilot Pill + Page-Aware Action Drawer (Gemini 3.5 Flash-Lite + Offline Fallback)
 import { getFirestoreModule, getFunctionsModule, getDocsOfflineFirst } from './firebase.js';
 import { esc } from './validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from './ai_insights.js?v=20270101l';
-import { executeAiAction, formatActionSummary } from './ai_actions.js?v=20270101l';
-import { getLang } from './i18n.js?v=20270101l';
+import { analyzeShopData, answerShopQuestion } from './ai_insights.js?v=20270101n';
+import { executeAiAction, formatActionSummary } from './ai_actions.js?v=20270101n';
+import { getLang } from './i18n.js?v=20270101n';
 
 const MIC_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
 const STOP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
@@ -373,7 +373,7 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
 
     const micBtn = host.querySelector('#aic-mic');
     if (micBtn) {
-      micBtn.addEventListener('click', () => {
+      micBtn.addEventListener('click', async () => {
         if (_activeRec) {
           stopMic();
           return;
@@ -387,6 +387,25 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
         if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
           statusEl.textContent = 'Voice input requires a secure HTTPS connection.';
           return;
+        }
+
+        // Explicitly request microphone access first so browsers trigger the permission prompt
+        if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+          try {
+            statusEl.textContent = 'Requesting microphone access...';
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach((tr) => tr.stop());
+          } catch (permErr) {
+            const name = permErr?.name || '';
+            const msg = name === 'NotAllowedError' || name === 'PermissionDeniedError'
+              ? 'Microphone is blocked. Click the lock/site-settings icon next to the URL, set Microphone to Allow, then reload. (If using an embedded preview, open the site in Chrome.)'
+              : (name === 'NotFoundError'
+                ? 'No microphone found on this device.'
+                : `Could not access microphone: ${permErr?.message || name || 'unavailable'}`);
+            statusEl.textContent = msg;
+            if (window.showAppToast) window.showAppToast('Microphone permission required.', true);
+            return;
+          }
         }
 
         const rec = new SR();
@@ -414,7 +433,7 @@ export function mountFloatingCopilot({ profile, isPro = false, getRoute, navigat
         rec.onerror = (ev) => {
           const code = ev?.error || '';
           const msg = code === 'not-allowed' || code === 'service-not-allowed'
-            ? 'Microphone permission denied. Allow mic access in browser settings.'
+            ? 'Microphone is blocked. Allow Microphone in browser site settings (or open pos-podda.web.app in Chrome).'
             : (code === 'no-speech' ? 'No speech detected. Please try again.' : `Voice error: ${code || 'unavailable'}`);
           statusEl.textContent = msg;
           if (window.showAppToast) window.showAppToast(msg, true);
