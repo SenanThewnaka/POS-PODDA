@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dynamic LankaQR POS &amp; Digital Naya Potha App Sri Lanka — POS Podda</title>
+  <meta name="description" content="Accept exact-amount Dynamic LankaQR payments directly into your bank account with zero aggregator fees, and manage customer credit with Digital Naya Potha &amp; trilingual WhatsApp reminders.">
+  <meta name="keywords" content="lankaqr pos, lankaqr pos sri lanka, naya potha app, digital naya potha, qr payment pos sri lanka, customer credit book app">
+  <link rel="canonical" href="https://pospodda.app/lankaqr-pos" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pospodda.app/lankaqr-pos">
+  <meta property="og:title" content="Dynamic LankaQR POS &amp; Digital Naya Potha App Sri Lanka — POS Podda">
+  <meta property="og:description" content="Generate exact-amount LankaQR codes at POS checkout, on A4 invoices, and on Customer Display screens, plus Digital Naya Potha credit tracking.">
+  <meta property="og:image" content="https://pospodda.app/icons/Icon-512.png">
+
+  <meta property="twitter:card" content="summary_large_image">
+  <meta property="twitter:url" content="https://pospodda.app/lankaqr-pos">
+  <meta property="twitter:title" content="Dynamic LankaQR POS &amp; Digital Naya Potha — POS Podda">
+  <meta property="twitter:description" content="Exact-amount LankaQR at checkout and Digital Naya Potha credit book for Sri Lankan shops.">
+  <meta property="twitter:image" content="https://pospodda.app/icons/Icon-512.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Instrument+Serif:ital@1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="landing/styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Home",
+        "item": "https://pospodda.app/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "LankaQR POS & Digital Naya Potha",
+        "item": "https://pospodda.app/lankaqr-pos"
+      }
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How does Dynamic-Amount LankaQR work in POS Podda?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "You enter your shop's existing LankaQR merchant payload once in Settings. At checkout, POS Podda embeds the exact LKR bill total and invoice reference into the QR code so customers scan and pay the exact amount straight to your bank account."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does POS Podda charge extra fees on LankaQR customer payments?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. POS Podda charges zero extra per-transaction commission on your LankaQR sales because payments settle directly through your own bank's LankaQR merchant QR."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I send Naya Potha credit reminders in Sinhala and Tamil?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. You can track customer credit balances, record partial settlements, print thermal settlement slips, and share WhatsApp reminders in English, Sinhala, or Tamil."
+        }
+      }
+    ]
+  }
+  </script>
+  <script>
+    (function () {
+      var saved = localStorage.getItem('pospodda_theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
+</head>
+
+<body>
+  <div class="page-shell">
+    <div id="scroll-stage-atmosphere" aria-hidden="true"></div>
+    <div class="scroll-stage-grid" aria-hidden="true"></div>
+
+    <div class="navbar-wrap">
+      <header id="main-navbar" class="navbar">
+        <a href="/" class="brand">
+          <span class="brand-mark"><img src="icons/Icon-192.png" alt="POS Podda"></span>
+          <span>POS Podda</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary Navigation">
+          <a href="/">Home</a>
+          <a href="/pos-system-sri-lanka">POS System</a>
+          <a href="/sme-pos-sri-lanka">For SMEs</a>
+          <a href="/free-pos-sri-lanka">Free Trial</a>
+          <a href="/lankaqr-pos" class="active">LankaQR</a>
+          <a href="/pricing">Pricing</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle color theme"></button>
+          <a href="/app" class="btn btn-primary">Start 14-Day Free Trial</a>
+          <button type="button" id="mobile-menu-btn" class="nav-menu-btn" aria-label="Open menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="mobile-nav-drawer" class="mobile-nav-drawer" aria-label="Mobile Menu">
+        <div class="mobile-nav-links">
+          <a href="/">Home</a>
+          <a href="/pos-system-sri-lanka">POS System</a>
+          <a href="/sme-pos-sri-lanka">For SMEs</a>
+          <a href="/free-pos-sri-lanka">Free Trial</a>
+          <a href="/lankaqr-pos">LankaQR</a>
+          <a href="/pricing">Pricing</a>
+        </div>
+        <div class="mobile-nav-ctas">
+          <a href="/app" class="btn btn-ghost">Sign In</a>
+          <a href="/app" class="btn btn-primary">Start Free Trial</a>
+        </div>
+      </div>
+    </div>
+
+    <main>
+      <section class="section-band" style="padding-top:128px;">
+        <div class="container">
+          <div class="section-header center">
+            <div class="folio-eyebrow" style="justify-content:center;">LANKAQR &amp; DIGITAL NAYA POTHA</div>
+            <h1>Exact-Amount <span class="accent">LankaQR POS</span> &amp; Credit Book</h1>
+            <p class="section-lead">Stop customers from typing the wrong rupee amount. Generate dynamic-amount LankaQR codes at checkout and manage every credit sale cleanly with Digital Naya Potha.</p>
+            <div class="hero-ctas" style="justify-content:center;margin-top:24px;">
+              <a href="/app" class="btn btn-primary btn-lg">Try LankaQR POS Free</a>
+              <a href="/pricing" class="btn btn-ghost btn-lg">View Plans (LKR)</a>
+            </div>
+          </div>
+
+          <div class="pricing-grid" style="margin-top:40px;">
+            <article class="price-card featured reveal-up">
+              <span class="card-index">01 · DYNAMIC LANKAQR</span>
+              <h3>Exact Bill Amount Auto-Filled</h3>
+              <p class="plan-desc">Compatible with any Sri Lankan bank LankaQR merchant code.</p>
+              <ul class="plan-features">
+                <li><span class="check-circle">✓</span>Exact LKR amount &amp; invoice number encoded</li>
+                <li><span class="check-circle">✓</span>Shown at POS checkout &amp; Customer Display</li>
+                <li><span class="check-circle">✓</span>Printed directly on A4 tax/sales invoices</li>
+                <li><span class="check-circle">✓</span>Zero extra POS Podda transaction fees</li>
+              </ul>
+            </article>
+
+            <article class="price-card reveal-up">
+              <span class="card-index">02 · DIGITAL NAYA POTHA</span>
+              <h3>Replace Paper Credit Books</h3>
+              <p class="plan-desc">Track every rupee owed by regular customers with zero miscalculations.</p>
+              <ul class="plan-features">
+                <li><span class="check-circle">✓</span>One-tap credit sale &amp; partial settlements</li>
+                <li><span class="check-circle">✓</span>Thermal settlement slips for customers</li>
+                <li><span class="check-circle">✓</span>Trilingual WhatsApp reminders (EN / සිංහල / தமிழ்)</li>
+                <li><span class="check-circle">✓</span>Automatic cloud backup across devices</li>
+              </ul>
+            </article>
+
+            <article class="price-card reveal-up">
+              <span class="card-index">03 · CUSTOMER DISPLAY</span>
+              <h3>Second-Screen Checkout</h3>
+              <p class="plan-desc">Turn any spare tablet or monitor into a customer-facing display.</p>
+              <ul class="plan-features">
+                <li><span class="check-circle">✓</span>Live cart items &amp; total visible to customers</li>
+                <li><span class="check-circle">✓</span>Instant LankaQR scan prompt at payment</li>
+                <li><span class="check-circle">✓</span>Builds checkout trust at busy counters</li>
+                <li><span class="check-circle">✓</span>Included in POS Podda</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-band">
+        <div class="container">
+          <div class="section-header center">
+            <div class="folio-eyebrow" style="justify-content:center;">COMMON QUESTIONS</div>
+            <h2>LankaQR &amp; Naya Potha <span class="accent">FAQ</span></h2>
+          </div>
+          <div class="faq-list">
+            <div class="faq-item open">
+              <button type="button" class="faq-q">
+                <span>How does Dynamic-Amount LankaQR work in POS Podda?</span>
+                <span class="faq-chevron">+</span>
+              </button>
+              <div class="faq-a">
+                You save your shop's existing LankaQR merchant payload once in Settings. At checkout, POS Podda embeds the exact LKR bill total and invoice reference into the QR code so customers scan and pay the exact amount straight to your bank account.
+              </div>
+            </div>
+            <div class="faq-item">
+              <button type="button" class="faq-q">
+                <span>Does POS Podda charge extra fees on LankaQR customer payments?</span>
+                <span class="faq-chevron">+</span>
+              </button>
+              <div class="faq-a">
+                No. POS Podda charges zero extra per-transaction commission on your LankaQR sales because payments settle directly through your own bank's LankaQR merchant QR.
+              </div>
+            </div>
+            <div class="faq-item">
+              <button type="button" class="faq-q">
+                <span>Can I send Naya Potha credit reminders in Sinhala and Tamil?</span>
+                <span class="faq-chevron">+</span>
+              </button>
+              <div class="faq-a">
+                Yes. You can track customer credit balances, record partial settlements, print thermal settlement slips, and share WhatsApp reminders in English, Sinhala, or Tamil.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>POS Podda</strong> by <a href="https://synthora.lk" target="_blank" rel="noopener"><strong>Synthora Software</strong></a><br>
+          303, Godagama Road, Athurugiriya, Sri Lanka · <a href="mailto:info@synthora.lk">info@synthora.lk</a> · <a href="tel:+94789367491">+94789367491</a>
+        </div>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="/app">Open App</a>
+          <a href="/pos-system-sri-lanka">POS System Sri Lanka</a>
+          <a href="/free-pos-sri-lanka">Free POS Trial</a>
+          <a href="/sme-pos-sri-lanka">POS for SMEs</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/about">About</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/refund">Refund Policy</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js" defer></script>
+  <script src="landing/choreography.js" defer></script>
+</body>
+
+</html>
