@@ -32,6 +32,7 @@ export function computeSriLankaPnL({ sales = [], expenses = [], grns = [], range
   let totalCollected = 0;
   let cashSales = 0;
   let cardSales = 0;
+  let qrSales = 0;
   let creditSales = 0;
   let cogs = 0;
 
@@ -48,6 +49,7 @@ export function computeSriLankaPnL({ sales = [], expenses = [], grns = [], range
 
     const pm = String(s.paymentMethod || 'Cash').toLowerCase();
     if (pm === 'card') cardSales += tot;
+    else if (pm === 'lankaqr' || pm === 'qr') qrSales += tot;
     else if (pm === 'credit') creditSales += tot;
     else cashSales += tot;
 
@@ -62,6 +64,7 @@ export function computeSriLankaPnL({ sales = [], expenses = [], grns = [], range
   totalCollected = round2(totalCollected);
   cashSales = round2(cashSales);
   cardSales = round2(cardSales);
+  qrSales = round2(qrSales);
   creditSales = round2(creditSales);
   cogs = round2(cogs);
 
@@ -118,6 +121,7 @@ export function computeSriLankaPnL({ sales = [], expenses = [], grns = [], range
     totalCollected,
     cashSales,
     cardSales,
+    qrSales,
     creditSales,
     grnCount: grns.length,
     grnTotal,
@@ -190,6 +194,7 @@ export function buildPnLPdfDoc(profile = {}, pnl) {
     { t: 'row', left: '  Gross Cash/Card/Credit Invoiced (incl. VAT)', right: fmtAccounting(pnl.totalCollected) },
     { t: 'row', left: '    Cash Sales', right: fmtAccounting(pnl.cashSales) },
     { t: 'row', left: '    Card Sales', right: fmtAccounting(pnl.cardSales) },
+    { t: 'row', left: '    LankaQR Sales', right: fmtAccounting(pnl.qrSales) },
     { t: 'row', left: '    Credit (Naya Potha) Sales', right: fmtAccounting(pnl.creditSales) },
     { t: 'row', left: `  Stock Purchases (GRN - ${pnl.grnCount} deliveries)`, right: fmtAccounting(pnl.grnTotal) },
     { t: 'row', left: '    Paid to Suppliers', right: fmtAccounting(pnl.grnPaid) },
@@ -237,6 +242,7 @@ export function buildPnLCsvRows(profile = {}, pnl) {
   rows.push(['Memo - Tax', 'Output VAT Collected (Payable to IRD)', pnl.outputVat.toFixed(2)]);
   rows.push(['Memo - Collections', 'Cash Sales', pnl.cashSales.toFixed(2)]);
   rows.push(['Memo - Collections', 'Card Sales', pnl.cardSales.toFixed(2)]);
+  rows.push(['Memo - Collections', 'LankaQR Sales', pnl.qrSales.toFixed(2)]);
   rows.push(['Memo - Collections', 'Credit (Naya Potha) Sales', pnl.creditSales.toFixed(2)]);
   rows.push(['Memo - Inventory', `GRN Stock Purchases (${pnl.grnCount} deliveries)`, pnl.grnTotal.toFixed(2)]);
   rows.push(['Memo - Inventory', 'Cash Paid to Suppliers', pnl.grnPaid.toFixed(2)]);

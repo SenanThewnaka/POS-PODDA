@@ -59,6 +59,7 @@ export async function renderShifts(container, { profile }) {
             <div style="display:flex;justify-content:space-between;"><span>Opening Float</span><span>${Number(sh.openingFloat || 0).toLocaleString('en-US')}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Cash Sales</span><span>${Number(sh.cashSales || 0).toLocaleString('en-US')}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Card Sales</span><span>${Number(sh.cardSales || 0).toLocaleString('en-US')}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>LankaQR Sales</span><span>${Number(sh.qrSales || 0).toLocaleString('en-US')}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Credit Sales</span><span>${Number(sh.creditSales || 0).toLocaleString('en-US')}</span></div>
             <div style="display:flex;justify-content:space-between;"><span>Cash In / Out</span><span>+${Number(sh.cashInTotal || 0)} / -${Number(sh.cashOutTotal || 0)}</span></div>
             <div style="border-top:1px dashed #94A3B8;margin:8px 0;"></div>
@@ -113,6 +114,7 @@ export async function renderShifts(container, { profile }) {
         openingFloat: Number(modalHost.querySelector('#os-float').value || 0),
         cashSales: 0,
         cardSales: 0,
+        qrSales: 0,
         creditSales: 0,
         totalSales: 0,
         transactionCount: 0,

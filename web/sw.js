@@ -1,4 +1,4 @@
-const V = '20261230g';
+const V = '20270101a';
 const CACHE_NAME = `pospodda-shell-v${V}`;
 const CDN_CACHE = 'pospodda-cdn-v11.1.0';
 
@@ -12,6 +12,7 @@ const APP_SHELL = [
   `/app/printing.js?v=${V}`,
   `/app/sharing.js?v=${V}`,
   `/app/pnl_accounting.js?v=${V}`,
+  `/app/lankaqr.js?v=${V}`,
   `/app/shift_guard.js?v=${V}`,
   `/app/ui_dialogs.js?v=${V}`,
   `/app/barcode_utils.js?v=${V}`,
@@ -75,7 +76,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  if (url.origin === 'https://www.gstatic.com' && url.pathname.startsWith('/firebasejs/11.1.0/')) {
+  if ((url.origin === 'https://www.gstatic.com' && url.pathname.startsWith('/firebasejs/11.1.0/')) ||
+      url.origin === 'https://cdn.jsdelivr.net') {
     event.respondWith(
       caches.open(CDN_CACHE).then((cache) =>
         cache.match(req).then((cached) =>

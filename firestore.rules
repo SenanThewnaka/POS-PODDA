@@ -71,6 +71,9 @@ service cloud.firestore {
         (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 50)) &&
         (!('storedPassword' in data) || data.storedPassword == null) &&
         (!('shopLogo' in data) || data.shopLogo == null || (data.shopLogo is string && data.shopLogo.size() <= 500000)) &&
+        (!('lankaQrPayload' in data) || data.lankaQrPayload == null || (data.lankaQrPayload is string && data.lankaQrPayload.size() <= 1000)) &&
+        (!('lankaQrMerchantName' in data) || data.lankaQrMerchantName == null || (data.lankaQrMerchantName is string && data.lankaQrMerchantName.size() <= 100)) &&
+        (!('lankaQrImage' in data) || data.lankaQrImage == null || (data.lankaQrImage is string && data.lankaQrImage.size() <= 500000)) &&
         (!('invoiceFooterMessage' in data) || data.invoiceFooterMessage == null || (data.invoiceFooterMessage is string && data.invoiceFooterMessage.size() <= 500)) &&
         (!('invoiceContactInfo' in data) || data.invoiceContactInfo == null || (data.invoiceContactInfo is string && data.invoiceContactInfo.size() <= 200)) &&
         (!('vatNumber' in data) || data.vatNumber == null || (data.vatNumber is string && data.vatNumber.size() <= 50)) &&
@@ -267,7 +270,7 @@ service cloud.firestore {
         request.resource.data.totalAmount is number && request.resource.data.totalAmount >= 0 &&
         request.resource.data.amountPaid is number && request.resource.data.amountPaid >= 0 &&
         request.resource.data.isFullyPaid is bool &&
-        request.resource.data.paymentMethod in ['CASH', 'CARD', 'CREDIT', 'SPLIT'] &&
+        request.resource.data.paymentMethod in ['CASH', 'CARD', 'CREDIT', 'SPLIT', 'LANKAQR'] &&
         request.resource.data.items is list && request.resource.data.items.size() <= 500 &&
         request.resource.data.productIds is list && request.resource.data.productIds.size() <= 500;
     }
@@ -333,7 +336,7 @@ service cloud.firestore {
         allow update: if hasPermission(shopId, 'CAN_MANAGE_SHIFTS') ||
           (hasPermission(shopId, 'CAN_CHECKOUT') &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'totalSales', 'transactionCount', 'cashSales', 'cardSales', 'creditSales', 'expectedCash'
+              'totalSales', 'transactionCount', 'cashSales', 'cardSales', 'qrSales', 'creditSales', 'expectedCash'
             ]));
         allow delete: if false;
       }

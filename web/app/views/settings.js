@@ -1,6 +1,7 @@
 import { getFirestoreModule } from '../firebase.js';
 import { getPrintSettings, savePrintSettings, getShopLogo, saveShopLogo, support, listPaired, pairPrinter, selectPrinter, isConnected, printDoc, buildTestDoc } from '../printing.js?v=20261224c';
 import { esc, validateText, validatePhone, validateVatNumber, isSafeImageDataUrl } from '../validation.js?v=20261224c';
+import { parseLankaQr, buildDynamicLankaQr, renderQrDataUrl, decodeQrFromImageElement } from '../lankaqr.js?v=20270101a';
 
 export async function renderSettings(container, { profile, onRefreshProfile }) {
   const { db, doc, updateDoc } = await getFirestoreModule();
@@ -55,9 +56,196 @@ export async function renderSettings(container, { profile, onRefreshProfile }) {
         </div>
       </div>
 
+      <div id="lankaqr-card" class="app-card app-card--accent" style="padding:24px;margin-top:20px;"></div>
       <div id="print-card" class="app-card app-card--accent" style="padding:24px;margin-top:20px;"></div>
     </div>
   `;
+
+  const lqrCard = container.querySelector('#lankaqr-card');
+  let lqrPayload = profile.lankaQrPayload || '';
+  let lqrMerchantName = profile.lankaQrMerchantName || '';
+  let lqrImage = profile.lankaQrImage || '';
+
+  async function drawLankaQrCard() {
+    const hasDyn = Boolean(lqrPayload);
+    const hasImg = Boolean(lqrImage && isSafeImageDataUrl(lqrImage));
+    const badge = hasDyn
+      ? '<span class="pill-badge pill-badge--ok" style="font-size:10px;">DYNAMIC AMOUNT READY</span>'
+      : (hasImg ? '<span class="pill-badge pill-badge--warn" style="font-size:10px;">STATIC QR IMAGE</span>' : '<span class="pill-badge" style="font-size:10px;">NOT CONFIGURED</span>');
+
+    lqrCard.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 style="font-family:var(--font-display);font-size:20px;margin:0;">LankaQR Customer Payments</h2>
+            ${badge}
+          </div>
+          <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted);">
+            Upload your bank's LankaQR sticker or paste its EMVCo QR string. POS Podda will automatically fill the exact bill total when customers scan at checkout.
+          </p>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;align-items:start;">
+        <div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <input id="lqr-file" type="file" accept="image/*" style="display:none;">
+            <button type="button" id="lqr-upload-btn" class="btn btn-soft">Upload LankaQR Image</button>
+            ${(hasDyn || hasImg) ? '<button type="button" id="lqr-clear-btn" class="btn btn-ghost" style="color:#DC2626;">Remove LankaQR</button>' : ''}
+          </div>
+          <div class="field">
+            <label for="lqr-raw">Or Paste EMVCo / LankaQR String</label>
+            <textarea id="lqr-raw" class="input" rows="3" maxlength="1000" placeholder="000201010211...5802LK...6304XXXX" style="font-family:var(--font-mono);font-size:12px;">${esc(lqrPayload)}</textarea>
+            <div id="lqr-parse-msg" style="font-size:12px;margin-top:4px;color:var(--text-muted);">
+              ${lqrMerchantName ? `Merchant: <strong>${esc(lqrMerchantName)}</strong>` : 'Any Sri Lankan bank LankaQR (ComBank Q+, HNB Solo, Sampath WePay, FriMi, Genie, BOC, People\'s) works.'}
+            </div>
+          </div>
+          <button type="button" id="lqr-save-btn" class="btn btn-primary">Save LankaQR Settings</button>
+        </div>
+
+        <div id="lqr-preview-box" style="text-align:center;padding:16px;border:1px dashed var(--border-medium);border-radius:14px;background:var(--bg-deep);">
+          <div style="font-size:12px;color:var(--text-muted);">No LankaQR configured yet.</div>
+        </div>
+      </div>
+    `;
+
+    const prevBox = lqrCard.querySelector('#lqr-preview-box');
+    const parseMsg = lqrCard.querySelector('#lqr-parse-msg');
+    const rawIn = lqrCard.querySelector('#lqr-raw');
+
+    async function updateLqrPreview() {
+      if (lqrPayload) {
+        const res = parseLankaQr(lqrPayload);
+        if (res.valid) {
+          lqrMerchantName = res.merchantName || lqrMerchantName;
+          parseMsg.innerHTML = `<span style="color:#059669;font-weight:700;">✓ Valid EMVCo QR${res.merchantName ? ` · ${esc(res.merchantName)}` : ''}${res.merchantCity ? ` (${esc(res.merchantCity)})` : ''}</span>`;
+          try {
+            const dyn = buildDynamicLankaQr(res.payload, { amount: 1250, billNumber: 'INV-TEST' });
+            const url = await renderQrDataUrl(dyn, 180);
+            prevBox.innerHTML = `
+              <img src="${url}" alt="LankaQR Preview" style="width:168px;height:168px;border-radius:10px;background:#fff;padding:6px;">
+              <div style="font-size:11.5px;color:#059669;font-weight:700;margin-top:6px;">Dynamic Preview: LKR 1,250.00</div>
+            `;
+          } catch {
+            prevBox.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Dynamic LankaQR ready.</div>';
+          }
+          return;
+        }
+        parseMsg.innerHTML = `<span style="color:#DC2626;font-weight:600;">${esc(res.error)}</span>`;
+      }
+      if (lqrImage && isSafeImageDataUrl(lqrImage)) {
+        prevBox.innerHTML = `
+          <img src="${lqrImage}" alt="Static LankaQR" style="width:168px;height:168px;object-fit:contain;border-radius:10px;background:#fff;padding:6px;">
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px;">Static QR Image (manual amount)</div>
+        `;
+      } else {
+        prevBox.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Upload your LankaQR image or paste the QR string to preview.</div>';
+      }
+    }
+
+    await updateLqrPreview();
+
+    rawIn.addEventListener('input', () => {
+      lqrPayload = rawIn.value.trim();
+      if (!lqrPayload) lqrMerchantName = '';
+      updateLqrPreview();
+    });
+
+    const fileIn = lqrCard.querySelector('#lqr-file');
+    lqrCard.querySelector('#lqr-upload-btn').addEventListener('click', () => fileIn.click());
+    fileIn.addEventListener('change', () => {
+      const file = fileIn.files && fileIn.files[0];
+      if (!file) return;
+      if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) {
+        if (window.showAppToast) window.showAppToast('Please choose a PNG, JPG, WebP, or GIF image.', true);
+        fileIn.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          let decoded = null;
+          try { decoded = await decodeQrFromImageElement(img); } catch {}
+          const parsed = decoded ? parseLankaQr(decoded) : null;
+          if (parsed && parsed.valid) {
+            lqrPayload = parsed.payload;
+            lqrMerchantName = parsed.merchantName || '';
+            lqrImage = '';
+            rawIn.value = lqrPayload;
+            await updateLqrPreview();
+            if (window.showAppToast) window.showAppToast('Dynamic LankaQR detected! Exact bill amounts will auto-fill for customers.');
+          } else {
+            const scale = Math.min(1, 360 / Math.max(1, img.width), 360 / Math.max(1, img.height));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.width * scale));
+            c.height = Math.max(1, Math.round(img.height * scale));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            lqrImage = c.toDataURL('image/png');
+            lqrPayload = '';
+            lqrMerchantName = '';
+            rawIn.value = '';
+            await updateLqrPreview();
+            if (window.showAppToast) window.showAppToast('Static QR image loaded. Customers will enter the bill amount manually.');
+          }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    lqrCard.querySelector('#lqr-save-btn').addEventListener('click', async () => {
+      const saveBtn = lqrCard.querySelector('#lqr-save-btn');
+      if (lqrPayload) {
+        const check = parseLankaQr(lqrPayload);
+        if (!check.valid) {
+          if (window.showAppToast) window.showAppToast(check.error, true);
+          return;
+        }
+        lqrPayload = check.payload;
+        lqrMerchantName = check.merchantName || '';
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+      try {
+        await updateDoc(doc(db, 'users', profile.uid), {
+          lankaQrPayload: lqrPayload || null,
+          lankaQrMerchantName: lqrMerchantName || null,
+          lankaQrImage: lqrImage || null
+        });
+        if (window.showAppToast) window.showAppToast('LankaQR settings saved!');
+        if (onRefreshProfile) await onRefreshProfile();
+      } catch (err) {
+        if (window.showAppToast) window.showAppToast(err?.message || 'Could not save LankaQR settings', true);
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save LankaQR Settings';
+      }
+    });
+
+    const clearBtn = lqrCard.querySelector('#lqr-clear-btn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', async () => {
+        clearBtn.disabled = true;
+        try {
+          await updateDoc(doc(db, 'users', profile.uid), {
+            lankaQrPayload: null,
+            lankaQrMerchantName: null,
+            lankaQrImage: null
+          });
+          lqrPayload = '';
+          lqrMerchantName = '';
+          lqrImage = '';
+          if (window.showAppToast) window.showAppToast('LankaQR removed.');
+          if (onRefreshProfile) await onRefreshProfile();
+        } catch (err) {
+          if (window.showAppToast) window.showAppToast(err?.message || 'Failed to remove LankaQR', true);
+          clearBtn.disabled = false;
+        }
+      });
+    }
+  }
+
+  drawLankaQrCard();
 
   const printCard = container.querySelector('#print-card');
 

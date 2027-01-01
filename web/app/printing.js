@@ -533,6 +533,7 @@ export function buildZReportDoc(profile, sh, toDate) {
   lines.push(R('Opening Float', money(sh.openingFloat)));
   lines.push(R('Cash Sales', money(sh.cashSales)));
   lines.push(R('Card Sales', money(sh.cardSales)));
+  if (Number(sh.qrSales || 0) > 0) lines.push(R('LankaQR Sales', money(sh.qrSales)));
   lines.push(R('Credit Sales', money(sh.creditSales)));
   lines.push(R('Cash In', money(sh.cashInTotal)));
   lines.push(R('Cash Out', money(sh.cashOutTotal)));

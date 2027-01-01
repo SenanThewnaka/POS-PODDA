@@ -23,6 +23,7 @@ function buildNewShiftData({ id, shopId, profile, activeStaff, openingFloat, Tim
     openingFloat: Number(openingFloat || 0),
     cashSales: 0,
     cardSales: 0,
+    qrSales: 0,
     creditSales: 0,
     totalSales: 0,
     transactionCount: 0,

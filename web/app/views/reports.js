@@ -3,7 +3,7 @@ import { printDoc, browserPrint, buildSaleDoc } from '../printing.js?v=20261224e
 import { sharePdf, downloadPdf, openWhatsApp, openSms, formatSaleText, exportCsv } from '../sharing.js?v=20261224e';
 import { confirmDialog } from '../ui_dialogs.js?v=20261224c';
 import { esc, validateText } from '../validation.js?v=20261224c';
-import { computeSriLankaPnL, buildPnLPdfDoc, buildPnLCsvRows, fmtAccounting } from '../pnl_accounting.js?v=20261224e';
+import { computeSriLankaPnL, buildPnLPdfDoc, buildPnLCsvRows, fmtAccounting } from '../pnl_accounting.js?v=20270101a';
 
 function toDate(v) {
   if (!v) return new Date();
@@ -285,6 +285,10 @@ export async function renderReports(container, { profile, isPro = true, navigate
             <div>
               <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Card Sales</span><strong style="font-family:var(--font-mono);">LKR ${pnl.cardSales.toLocaleString('en-US')}</strong></div>
               <div class="bar-track"><div class="bar-fill" style="width:${Math.round((pnl.cardSales / maxBar) * 100)}%;"></div></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span>LankaQR Sales</span><strong style="font-family:var(--font-mono);">LKR ${pnl.qrSales.toLocaleString('en-US')}</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((pnl.qrSales / maxBar) * 100)}%;"></div></div>
             </div>
             <div>
               <div style="display:flex;justify-content:space-between;font-size:13px;"><span>Credit (Naya Potha)</span><strong style="font-family:var(--font-mono);">LKR ${pnl.creditSales.toLocaleString('en-US')}</strong></div>

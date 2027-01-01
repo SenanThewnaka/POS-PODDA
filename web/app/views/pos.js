@@ -4,6 +4,8 @@ import { printDoc, maybeAutoPrint, buildSaleDoc } from '../printing.js?v=2026122
 import { sharePdf, openWhatsApp, openSms, formatSaleText } from '../sharing.js?v=20261224c';
 import { ensureActiveShift } from '../shift_guard.js?v=20261224c';
 import { promptDialog } from '../ui_dialogs.js?v=20261224c';
+import { isSafeImageDataUrl } from '../validation.js?v=20261224c';
+import { buildDynamicLankaQr, renderQrDataUrl } from '../lankaqr.js?v=20270101a';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,6 +77,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
           <div class="pay-methods" role="group" aria-label="Payment Method">
             <button type="button" class="pay-chip active" data-pay="Cash">Cash</button>
             <button type="button" class="pay-chip" data-pay="Card">Card</button>
+            <button type="button" class="pay-chip" data-pay="LankaQR">LankaQR</button>
             <button type="button" class="pay-chip" data-pay="Credit">Credit</button>
           </div>
 
@@ -967,6 +970,68 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     }
   });
 
+  async function openLankaQrConfirmModal({ amount, invoiceNumber }) {
+    let qrImgHtml = '';
+    let qrHint = '';
+    const amtStr = `LKR ${Number(amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    if (profile.lankaQrPayload) {
+      try {
+        const dyn = buildDynamicLankaQr(profile.lankaQrPayload, { amount, billNumber: invoiceNumber });
+        const url = await renderQrDataUrl(dyn, 240);
+        qrImgHtml = `<img src="${url}" alt="LankaQR Payment" style="width:220px;height:220px;border-radius:14px;background:#fff;padding:8px;border:1px solid var(--border-subtle,#E2E8F0);">`;
+        qrHint = `<div class="pill-badge pill-badge--ok" style="margin-top:10px;">Exact amount pre-filled — customer just scans &amp; pays</div>`;
+      } catch {
+        qrHint = `<div class="alert-err" style="margin-top:10px;">Could not generate dynamic QR. Use your counter sticker and confirm below.</div>`;
+      }
+    } else if (profile.lankaQrImage && isSafeImageDataUrl(profile.lankaQrImage)) {
+      qrImgHtml = `<img src="${profile.lankaQrImage}" alt="Static LankaQR" style="width:220px;height:220px;object-fit:contain;border-radius:14px;background:#fff;padding:8px;border:1px solid var(--border-subtle,#E2E8F0);">`;
+      qrHint = `<div class="pill-badge pill-badge--warn" style="margin-top:10px;">Static QR — ask customer to enter ${esc(amtStr)}</div>`;
+    } else {
+      qrHint = `
+        <div class="alert-ok" style="margin-top:10px;text-align:left;">
+          No LankaQR configured yet. Use your counter sticker for now, or add your LankaQR in Settings for auto-filled bill amounts.
+          <div style="margin-top:8px;"><button type="button" id="lqr-go-set" class="btn btn-soft" style="padding:5px 10px;font-size:12px;">Go to Settings</button></div>
+        </div>
+      `;
+    }
+
+    return new Promise((resolve) => {
+      modalHost.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="app-card app-card--accent modal-card view-enter" style="text-align:center;max-width:410px;">
+            <div style="font-family:var(--font-mono);font-size:11px;color:var(--brand-cerulean);font-weight:700;">LANKAQR CHECKOUT · ${esc(invoiceNumber)}</div>
+            <h2 style="font-family:var(--font-display);font-size:20px;margin:4px 0;">${esc(profile.lankaQrMerchantName || profile.shopName || 'POS Podda')}</h2>
+            <div style="font-family:var(--font-display);font-size:28px;font-weight:800;color:var(--brand-cerulean);margin:4px 0 14px;">${esc(amtStr)}</div>
+            <div>${qrImgHtml}</div>
+            ${qrHint}
+            <p style="font-size:12.5px;color:var(--text-muted);margin:12px 0 16px;">Wait for your bank app/SMS confirmation before completing the sale.</p>
+            <div style="display:grid;gap:8px;">
+              <button type="button" id="lqr-confirm-pay" class="btn btn-primary" style="width:100%;padding:13px;">Confirm Payment Received &amp; Complete Sale</button>
+              <button type="button" id="lqr-cancel-pay" class="btn btn-ghost" style="width:100%;">Cancel</button>
+            </div>
+          </div>
+        </div>
+      `;
+      const goSet = modalHost.querySelector('#lqr-go-set');
+      if (goSet) {
+        goSet.addEventListener('click', () => {
+          modalHost.innerHTML = '';
+          resolve(false);
+          navigate('settings');
+        });
+      }
+      modalHost.querySelector('#lqr-confirm-pay').addEventListener('click', () => {
+        modalHost.innerHTML = '';
+        resolve(true);
+      });
+      modalHost.querySelector('#lqr-cancel-pay').addEventListener('click', () => {
+        modalHost.innerHTML = '';
+        resolve(false);
+      });
+    });
+  }
+
   completeBtn.addEventListener('click', async () => {
     if (cart.size === 0) return;
     msgEl.innerHTML = '';
@@ -984,6 +1049,12 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
       if (!activeShift) {
         return;
       }
+      const invoiceNumber = 'INV-' + Date.now().toString().slice(-6);
+      if (payMethod === 'LankaQR') {
+        completeBtn.textContent = 'Awaiting LankaQR...';
+        const confirmed = await openLankaQrConfirmModal({ amount: net, invoiceNumber });
+        if (!confirmed) return;
+      }
       completeBtn.textContent = 'Saving Sale...';
 
       const items = Array.from(cart.values()).map((it) => ({
@@ -999,7 +1070,6 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
       }));
 
       const nowTs = Timestamp.now();
-      const invoiceNumber = 'INV-' + Date.now().toString().slice(-6);
       const batch = writeBatch(db);
       const saleRef = doc(collection(db, 'shops', shopId, 'sales'));
       const saleData = {
@@ -1034,7 +1104,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
         });
       }
 
-      const field = payMethod === 'Card' ? 'cardSales' : (payMethod === 'Credit' ? 'creditSales' : 'cashSales');
+      const field = payMethod === 'Card' ? 'cardSales' : (payMethod === 'LankaQR' ? 'qrSales' : (payMethod === 'Credit' ? 'creditSales' : 'cashSales'));
       batch.update(activeShift.ref, {
         [field]: increment(net),
         totalSales: increment(net),

@@ -51,7 +51,7 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20261230g';
+const V = '20270101a';
 let swPinFails = 0;
 let swPinLockUntil = 0;
 const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];
@@ -625,7 +625,10 @@ async function refreshProfileAndBoot(uid) {
             plan: o.plan || data.plan,
             currentPlan: o.currentPlan || data.currentPlan,
             subscriptionStatus: o.subscriptionStatus || data.subscriptionStatus,
-            expiryDate: o.expiryDate || data.expiryDate
+            expiryDate: o.expiryDate || data.expiryDate,
+            lankaQrPayload: o.lankaQrPayload || null,
+            lankaQrMerchantName: o.lankaQrMerchantName || null,
+            lankaQrImage: o.lankaQrImage || null
           };
         }
       } catch {}
