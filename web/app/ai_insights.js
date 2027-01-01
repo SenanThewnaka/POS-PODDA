@@ -1,4 +1,5 @@
 // POS Podda Pro — Zero-Cost Local Smart Intelligence & "Ask My Shop" Engine
+import { isServiceItem } from './service_utils.js';
 
 function toDateObj(v) {
   if (!v) return null;
@@ -13,7 +14,7 @@ function lkr(n) {
 }
 
 function isService(p) {
-  return String(p?.itemType || '').toLowerCase() === 'service' || p?.isService === true;
+  return isServiceItem(p) || String(p?.itemType || '').toLowerCase() === 'service' || p?.isService === true;
 }
 
 export function analyzeShopData({ sales = [], products = [], customers = [], expenses = [], grns = [], now = new Date() } = {}) {
@@ -118,15 +119,21 @@ export function analyzeShopData({ sales = [], products = [], customers = [], exp
     if (stock > thresh && daysLeft > 10) stockOkCount += 1;
 
     if (daysLeft <= 10 || stock <= thresh) {
+      const displayStock = Math.max(0, stock);
+      const oversoldBy = stock < 0 ? Math.abs(stock) : 0;
       const target14 = dailyVel > 0 ? Math.ceil(dailyVel * 14) : Math.max(5, thresh * 2);
       const suggestedQty = Math.max(1, target14 - Math.max(0, Math.floor(stock)));
-      const estCost = Math.round(suggestedQty * cost);
+      const hasCost = cost > 0;
+      const estCost = hasCost ? Math.round(suggestedQty * cost) : 0;
       totalRestockBudget += estCost;
       restockList.push({
         id: p.id,
         name: p.name || 'Item',
         unit: p.unit || 'pcs',
         stock,
+        displayStock,
+        oversoldBy,
+        hasCost,
         sold30: Math.round(sold30 * 10) / 10,
         dailyVel: Math.round(dailyVel * 10) / 10,
         daysLeft,
@@ -215,7 +222,8 @@ export function analyzeShopData({ sales = [], products = [], customers = [], exp
     briefBullets.push(`Top profit driver: "${top.name}" generated ${lkr(top.profit30)} gross profit (${Math.round(top.qty30 * 10) / 10} sold).`);
   }
   if (restockList.length > 0) {
-    briefBullets.push(`${restockList.length} item(s) need restocking soon — "${restockList[0].name}" has ~${restockList[0].daysLeft} day(s) left (est. ${lkr(totalRestockBudget)} total reorder).`);
+    const costNote = totalRestockBudget > 0 ? ` (est. ${lkr(totalRestockBudget)} total reorder)` : '';
+    briefBullets.push(`${restockList.length} item(s) need restocking soon — "${restockList[0].name}" has ~${restockList[0].daysLeft} day(s) left${costNote}.`);
   } else if (physicalCount > 0) {
     briefBullets.push('All tracked inventory items are well stocked for the next 10+ days.');
   }
@@ -283,12 +291,23 @@ export function answerShopQuestion(question, analysis, { shopName = 'our shop' }
 
   if (/(restock|low|run out|stockout|order|buy|badu)/.test(q)) {
     const list = analysis.restockList.slice(0, 6);
+    const budgetNote = analysis.totalRestockBudget > 0
+      ? ` Estimated budget for top items: ${lkr(analysis.totalRestockBudget)}.`
+      : '';
     return {
       title: 'Restock & Stockout Forecast',
       answer: list.length > 0
-        ? `${analysis.restockList.length} item(s) are running low or projected to run out within 10 days. Estimated budget for top items: ${lkr(analysis.totalRestockBudget)}.`
+        ? `${analysis.restockList.length} item(s) are running low or projected to run out within 10 days.${budgetNote}`
         : 'Great news — no items are projected to run out in the next 10 days.',
-      bullets: list.map((x) => `${x.name}: ${x.stock} ${x.unit} left (~${x.daysLeft}d) · Reorder ${x.suggestedQty} ${x.unit} (~${lkr(x.estCost)})`),
+      bullets: list.map((x) => {
+        const stockLabel = x.oversoldBy > 0
+          ? `Out of stock (oversold by ${x.oversoldBy} ${x.unit})`
+          : (x.displayStock === 0 ? 'Out of stock' : `${x.displayStock} ${x.unit} left (~${x.daysLeft}d)`);
+        const costLabel = x.hasCost && x.estCost > 0
+          ? ` (~${lkr(x.estCost)})`
+          : ' (cost not set)';
+        return `${x.name}: ${stockLabel} · Reorder ${x.suggestedQty} ${x.unit}${costLabel}`;
+      }),
       copyText: null
     };
   }

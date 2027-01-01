@@ -1,6 +1,6 @@
 import { getFirestoreModule, getDocsOfflineFirst } from '../firebase.js';
 import { esc } from '../validation.js?v=20261224c';
-import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101b';
+import { analyzeShopData, answerShopQuestion } from '../ai_insights.js?v=20270101c';
 
 const SUGGESTIONS = [
   'What will run out soon?',
@@ -149,11 +149,11 @@ export async function renderInsights(container, { profile, isPro = true, navigat
                 ${a.restockList.slice(0, 25).map((r) => `
                   <tr>
                     <td><strong>${esc(r.name)}</strong></td>
-                    <td style="font-family:var(--font-mono);">${r.stock} ${esc(r.unit)}</td>
+                    <td style="font-family:var(--font-mono);">${r.oversoldBy > 0 ? `0 ${esc(r.unit)} <span style="color:#DC2626;font-size:11px;">(-${r.oversoldBy})</span>` : `${r.displayStock} ${esc(r.unit)}`}</td>
                     <td style="font-family:var(--font-mono);">${r.dailyVel}/day</td>
                     <td><span class="pill-badge ${r.daysLeft <= 3 ? 'pill-badge--warn' : ''}">${r.daysLeft >= 999 ? 'Low' : `${r.daysLeft}d`}</span></td>
                     <td style="font-family:var(--font-mono);font-weight:700;">+${r.suggestedQty} ${esc(r.unit)}</td>
-                    <td style="font-family:var(--font-mono);">${esc(lkr(r.estCost))}</td>
+                    <td style="font-family:var(--font-mono);">${r.hasCost ? esc(lkr(r.estCost)) : '<span style="color:var(--text-muted);">Cost not set</span>'}</td>
                   </tr>
                 `).join('')}
               </tbody>
