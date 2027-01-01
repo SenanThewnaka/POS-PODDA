@@ -134,6 +134,7 @@ export function renderPlans(container, { profile, onRefreshProfile }) {
             <li><span class="check-circle">✓</span>Everything in Plus (+) Included</li>
             <li><span class="check-circle">✓</span>Unlimited Concurrent Devices</li>
             <li><span class="check-circle">✓</span>Profit &amp; Loss (P&amp;L) &amp; Staff Logins</li>
+            <li><span class="check-circle">✓</span>Smart AI Insights &amp; Ask My Shop Copilot</li>
           </ul>
           ${PAYHERE_ENABLED
             ? '<button type="button" class="btn btn-primary js-payhere-btn" data-tier="pro" style="width:100%;margin-bottom:8px;">Pay Online via PayHere</button>'

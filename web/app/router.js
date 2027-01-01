@@ -51,10 +51,10 @@ window.posPlayBeep = function (isSuccess) {
   } catch (e) {}
 };
 
-const V = '20270101a';
+const V = '20270101b';
 let swPinFails = 0;
 let swPinLockUntil = 0;
-const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'staff', 'settings', 'plans', 'profile'];
+const VALID_ROUTES = ['overview', 'pos', 'credit', 'shifts', 'inventory', 'services', 'grn', 'reports', 'insights', 'staff', 'settings', 'plans', 'profile'];
 const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',
   pos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 20h12M9 10h6"/></svg>',
@@ -64,6 +64,7 @@ const ICONS = {
   services: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
   grn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
   reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
+  insights: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2L12 3Z"/><path d="M5 3v4M19 17v4M3 5h4M17 19h4"/></svg>',
   staff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   plans: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',
@@ -103,7 +104,7 @@ function getAllowedRoutes() {
     if (p.CAN_MANAGE_SHIFTS) routes.push('shifts');
     if (p.CAN_MANAGE_INVENTORY) routes.push('inventory', 'services');
     if (p.CAN_MANAGE_GRN) routes.push('grn');
-    if (p.CAN_VIEW_SALES_REPORTS) routes.push('reports');
+    if (p.CAN_VIEW_SALES_REPORTS) routes.push('reports', 'insights');
     const base = routes.length > 0 ? routes : ['pos'];
     if (!base.includes('profile')) base.push('profile');
     return base;
@@ -307,6 +308,7 @@ function renderAppShell(profile) {
 
           ${canNav('reports') || canNav('staff') || canNav('settings') || canNav('plans') || canNav('profile') ? '<div class="nav-group-label">Business &amp; Account</div>' : ''}
           ${canNav('reports') ? `<button type="button" class="nav-item" data-route="reports">${ICONS.reports}<span>Reports &amp; P&amp;L</span></button>` : ''}
+          ${canNav('insights') ? `<button type="button" class="nav-item" data-route="insights">${ICONS.insights}<span>Smart AI${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
           ${canNav('staff') ? `<button type="button" class="nav-item" data-route="staff">${ICONS.staff}<span>Staff &amp; Roles${!isProPlan(profile) ? ' <span class="pill-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;">PRO</span>' : ''}</span></button>` : ''}
           ${canNav('settings') ? `<button type="button" class="nav-item" data-route="settings">${ICONS.settings}<span>Shop Settings</span></button>` : ''}
           ${canNav('plans') ? `<button type="button" class="nav-item" data-route="plans">${ICONS.plans}<span>Plans &amp; Billing</span></button>` : ''}
@@ -425,6 +427,7 @@ function renderAppShell(profile) {
             <button type="button" class="btn btn-ghost js-more-nav" data-r="shifts">Shifts &amp; Z-Report</button>
             <button type="button" class="btn btn-ghost js-more-nav" data-r="grn">Suppliers &amp; GRN</button>
             ${canNav('reports') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="reports">Reports &amp; P&amp;L</button>' : ''}
+            ${canNav('insights') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="insights">Smart AI (Pro)</button>' : ''}
             ${canNav('staff') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="staff">Staff &amp; Roles</button>' : ''}
             ${canNav('settings') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="settings">Shop Settings</button>' : ''}
             ${canNav('profile') ? '<button type="button" class="btn btn-ghost js-more-nav" data-r="profile">My Profile</button>' : ''}
@@ -585,6 +588,7 @@ async function navigate(route, opts = {}) {
       services: () => import(`./views/inventory.js?v=${V}`).then((m) => m.renderInventory(host, { profile: currentProfile, initialFilter: 'service', openAction: opts.openAction || null, activeStaff })),
       grn: () => import(`./views/grn.js?v=${V}`).then((m) => m.renderGrn(host, { profile: currentProfile })),
       reports: () => import(`./views/reports.js?v=${V}`).then((m) => m.renderReports(host, { profile: currentProfile, isPro, navigate })),
+      insights: () => import(`./views/insights.js?v=${V}`).then((m) => m.renderInsights(host, { profile: currentProfile, isPro, navigate })),
       staff: () => import(`./views/staff.js?v=${V}`).then((m) => m.renderStaff(host, { profile: currentProfile, openSwitchModal, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
       settings: () => import(`./views/settings.js?v=${V}`).then((m) => m.renderSettings(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
       plans: () => import(`./views/plans.js?v=${V}`).then((m) => m.renderPlans(host, { profile: currentProfile, onRefreshProfile: () => refreshProfileAndBoot(currentProfile.uid) })),
