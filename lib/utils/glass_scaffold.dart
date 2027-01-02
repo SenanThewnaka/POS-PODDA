@@ -20,49 +20,74 @@ class GlassScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final backgroundColor = theme.scaffoldBackgroundColor;
 
     return Scaffold(
       extendBody: extendBody,
-      extendBodyBehindAppBar: true, // Fix for White Bar at top
+      extendBodyBehindAppBar: true,
       appBar: appBar,
       drawer: drawer,
       floatingActionButton: floatingActionButton,
       bottomNavigationBar: bottomNavigationBar,
-      backgroundColor: Colors.transparent, // Important for background to show
+      backgroundColor: backgroundColor,
       body: Stack(
         children: [
-          // 1. Global Gradient Background
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: isDark 
-                  ? [
-                      const Color(0xFF000000), // Pure Black
-                      const Color(0xFF0D0025), // Darker Deep Purple
-                      const Color(0xFF00100C), // Darker Teal
-                    ]
-                  : [
-                      const Color(0xFFF0F4F8), // Grey Blue
-                      const Color(0xFFE0EAFC),
-                      const Color(0xFFCFDEF3),
-                    ],
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _SynthoraBlueprintPainter(isDark: isDark),
+                ),
               ),
             ),
           ),
-          
-          // 2. Mesh / Noise Overlay (Optional for texture)
-          // Opacity low to keep it subtle
-          
-          // 3. Content
           SafeArea(
-            bottom: !extendBody, 
+            bottom: !extendBody,
             child: body,
           ),
         ],
       ),
     );
   }
+}
+
+class _SynthoraBlueprintPainter extends CustomPainter {
+  final bool isDark;
+
+  const _SynthoraBlueprintPainter({required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const step = 64.0;
+    final linePaint = Paint()
+      ..color = (isDark ? const Color(0xFF96C6DE) : const Color(0xFF2C6B8A))
+          .withValues(alpha: isDark ? 0.045 : 0.04)
+      ..strokeWidth = 1.0;
+
+    for (double x = 0; x <= size.width; x += step) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    }
+    for (double y = 0; y <= size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+
+    final glowCenter = Offset(size.width * 0.85, size.height * 0.12);
+    final glowRadius = size.shortestSide * 0.65;
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          (isDark ? const Color(0xFF7EBABA) : const Color(0xFF2C6B8A))
+              .withValues(alpha: isDark ? 0.11 : 0.09),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(center: glowCenter, radius: glowRadius));
+
+    canvas.drawCircle(glowCenter, glowRadius, glowPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SynthoraBlueprintPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>POS Podda Admin Panel</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <meta name="theme-color" content="#2C6B8A">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/landing/styles.css?v=20261224g">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261228a">
+  <script>
+    (function () {
+      var saved = localStorage.getItem('pospodda_theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
+</head>
+
+<body>
+  <div id="admin-root" class="admin-root">
+    <div class="admin-auth-wrap">
+      <div class="admin-auth-card">
+        <img src="/icons/Icon-192.png" alt="POS Podda" style="width:52px;height:52px;border-radius:12px;margin-bottom:14px;">
+        <h2 style="font-family:var(--font-display);margin:0 0 8px;">POS Podda Admin</h2>
+        <p style="color:var(--text-muted);font-size:14px;margin:0;">Initializing secure admin console...</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="admin-toast-container" class="admin-toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/admin/admin.js?v=20261228a"></script>
+</body>
+
+</html>

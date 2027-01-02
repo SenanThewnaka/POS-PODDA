@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class StockBatch {
   final String id;
   final String productId;
@@ -6,6 +8,8 @@ class StockBatch {
   final double currentStock;
   final DateTime createdAt;
   final bool isActive;
+  final DateTime? expiryDate;
+  final String? batchNumber;
 
   StockBatch({
     required this.id,
@@ -15,6 +19,8 @@ class StockBatch {
     required this.currentStock,
     required this.createdAt,
     this.isActive = true,
+    this.expiryDate,
+    this.batchNumber,
   });
 
   StockBatch copyWith({
@@ -25,6 +31,8 @@ class StockBatch {
     double? currentStock,
     DateTime? createdAt,
     bool? isActive,
+    DateTime? expiryDate,
+    String? batchNumber,
   }) {
     return StockBatch(
       id: id ?? this.id,
@@ -34,6 +42,8 @@ class StockBatch {
       currentStock: currentStock ?? this.currentStock,
       createdAt: createdAt ?? this.createdAt,
       isActive: isActive ?? this.isActive,
+      expiryDate: expiryDate ?? this.expiryDate,
+      batchNumber: batchNumber ?? this.batchNumber,
     );
   }
 
@@ -46,10 +56,20 @@ class StockBatch {
       'currentStock': currentStock,
       'createdAt': createdAt.millisecondsSinceEpoch,
       'isActive': isActive,
+      if (expiryDate != null) 'expiryDate': expiryDate!.millisecondsSinceEpoch,
+      if (batchNumber != null) 'batchNumber': batchNumber,
     };
   }
 
   factory StockBatch.fromMap(Map<String, dynamic> map) {
+    DateTime? parseOptionalDate(dynamic val) {
+      if (val == null) return null;
+      if (val is Timestamp) return val.toDate();
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+      if (val is String) return DateTime.tryParse(val);
+      return null;
+    }
+
     return StockBatch(
       id: map['id'] ?? '',
       productId: map['productId'] ?? '',
@@ -58,6 +78,8 @@ class StockBatch {
       currentStock: (map['currentStock'] ?? 0.0).toDouble(),
       createdAt: DateTime.fromMillisecondsSinceEpoch(map['createdAt'] ?? 0),
       isActive: map['isActive'] ?? true,
+      expiryDate: parseOptionalDate(map['expiryDate']),
+      batchNumber: map['batchNumber'],
     );
   }
 }
