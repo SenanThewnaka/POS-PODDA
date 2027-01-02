@@ -633,17 +633,12 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
   searchIn.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const q = searchIn.value.trim().toLowerCase();
+      const q = searchIn.value.trim();
       if (!q) return;
-      const exact = products.find((p) => (p.barcode || '').toLowerCase() === q) ||
-                    products.find((p) => (p.name || '').toLowerCase() === q);
-      if (exact) {
-        handleTileTap(exact);
+      if (findAndAddByBarcode(q, false)) {
         searchIn.value = '';
         searchText = '';
         renderProducts();
-      } else if (window.posPlayBeep) {
-        window.posPlayBeep(false);
       }
     }
   });
@@ -1174,6 +1169,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
 
   function openShortcutsModal() {
     const rows = [
+      ['Scan anytime', 'USB / Bluetooth barcode scanner adds items without focusing search'],
       ['F2 or /', 'Focus Search / Barcode input'],
       ['F4 or Ctrl+Enter', 'Complete Sale & Print Receipt'],
       ['F6', 'Hold / Park current bill'],
@@ -1214,12 +1210,33 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     });
   });
 
+  let scanBuf = '';
+  let scanLastTs = 0;
+
+  function findAndAddByBarcode(rawCode, notifyMissing = true) {
+    const q = String(rawCode || '').trim().toLowerCase();
+    if (!q) return false;
+    const exact = products.find((p) => (p.barcode || '').trim().toLowerCase() === q) ||
+                  products.find((p) => (p.name || '').trim().toLowerCase() === q);
+    if (exact) {
+      handleTileTap(exact);
+      return true;
+    }
+    if (window.posPlayBeep) window.posPlayBeep(false);
+    if (notifyMissing && window.showAppToast) {
+      window.showAppToast(`Barcode "${String(rawCode).trim()}" not found.`, true);
+    }
+    return false;
+  }
+
   function onKeyDown(e) {
     const tag = (e.target && e.target.tagName) || '';
     const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     const hasModal = modalHost.innerHTML.trim() !== '';
 
     if (e.key === 'Escape') {
+      scanBuf = '';
+      scanLastTs = 0;
       if (hasModal) {
         stopScanner();
         modalHost.innerHTML = '';
@@ -1234,6 +1251,7 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     }
 
     if (e.key === 'F2' || (e.key === '/' && !inInput && !hasModal)) {
+      scanBuf = '';
       e.preventDefault();
       searchIn.focus();
       searchIn.select();
@@ -1241,12 +1259,16 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
     }
 
     if (e.key === '?' && !inInput && !hasModal) {
+      scanBuf = '';
       e.preventDefault();
       openShortcutsModal();
       return;
     }
 
-    if (hasModal) return;
+    if (hasModal) {
+      scanBuf = '';
+      return;
+    }
 
     if (e.key === 'F4' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
       if (!completeBtn.disabled) {
@@ -1265,6 +1287,30 @@ export async function renderPos(container, { profile, navigate, activeStaff }) {
       const map = { '1': 'Cash', '2': 'Card', '3': 'Credit' };
       const chip = container.querySelector(`.pay-chip[data-pay="${map[e.key]}"]`);
       if (chip) chip.click();
+      return;
+    }
+
+    // Leave all form inputs (#pos-search, #pos-discount, #pos-tendered, etc.) untouched
+    if (inInput || (e.target && e.target.isContentEditable)) {
+      scanBuf = '';
+      return;
+    }
+
+    const now = Date.now();
+    if (e.key === 'Enter' && scanBuf.length >= 3 && (now - scanLastTs) < 250) {
+      e.preventDefault();
+      e.stopPropagation();
+      const code = scanBuf;
+      scanBuf = '';
+      scanLastTs = 0;
+      findAndAddByBarcode(code, true);
+      return;
+    }
+
+    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (now - scanLastTs > 150) scanBuf = '';
+      if (scanBuf.length < 64) scanBuf += e.key;
+      scanLastTs = now;
     }
   }
   window.addEventListener('keydown', onKeyDown);
